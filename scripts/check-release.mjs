@@ -40,7 +40,7 @@ if (fs.existsSync(manifestPath)) {
   errors.push('Missing .output/chrome-mv3/manifest.json — run `npm run build` before `npm run verify:release`.');
 }
 
-const requiredDocs = ['AGENTS.md', 'ROADMAP.md', 'CHANGELOG.md', 'BACKLOG.md', 'RELEASE.md'];
+const requiredDocs = ['AGENTS.md', 'ROADMAP.md', 'CHANGELOG.md', 'BACKLOG.md', 'RELEASE.md', 'docs/ENGINEERING_CONSTITUTION.md'];
 for (const doc of requiredDocs) {
   const p = path.join(ROOT, doc);
   check(fs.existsSync(p) && fs.statSync(p).size > 80, `Missing or empty required governance file: ${doc}`);

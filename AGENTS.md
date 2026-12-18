@@ -1,6 +1,6 @@
 # AGENTS.md — ContextFlow 开发与长期维护规范
 
-本文件供后续接手维护的人类开发者与 AI 编程助手（Codex / Claude / Antigravity 等）阅读。开始任何修改前，请先读完本文件、`BACKLOG.md` 与 `RELEASE.md`。
+本文件供后续接手维护的人类开发者与 AI 编程助手（Codex / Claude / Gemini / Antigravity 等）阅读。开始任何修改或跨代升级前，请先阅读全项目统一规范 **[docs/ENGINEERING_CONSTITUTION.md](./docs/ENGINEERING_CONSTITUTION.md)**，再阅读本文件、`docs/decisions/`、`BACKLOG.md` 与 `RELEASE.md`。
 
 ## 1. 产品定位与禁止破坏的边界
 
@@ -46,3 +46,16 @@ ContextFlow 是一个**只解决外文网页阅读与顺手查词记生词**的 
 
 - **单任务开发指令**：
   > 本轮只处理我选定的这一项。先复现问题并补回归测试，再完成最小修改，运行类型检查、单元测试、构建与 `npm run verify:release`，核对版本与升级路径。最后给出实际验证结果、未验证风险、候选发布说明和回退办法。保留现有用户数据和无关修改。
+
+## 5. 面向新一代大模型的全面升级着手点
+
+当未来由能力更强的新一代模型接手做系统性升级时，请遵循 `docs/ENGINEERING_CONSTITUTION.md` 第五节的接手协议，优先围绕以下四个高收益切入点演进（切勿推倒已通过 `tests/e2e/verify.mjs` 验证的 DOM 掩码与隔离底座）：
+
+1. **复杂现代网页 DOM 扫描与排版保真基准（`src/core/block-scanner.ts`、`src/core/dom-masker.ts`）**：
+   - 着手点：建立涵盖外刊多栏混排、学术公式平台（MathJax / KaTeX 动态解锁节点）、SaaS 交互卡片及 Shadow DOM 文档的离线 HTML 评测集（`tests/fixtures/`），量化改进漏扫率与误扫率，同时确保不破坏 `float: left` 首字下沉、孤立裸文本行与行内词义痕迹的透明性。
+2. **流式首屏响应与单批异常局部恢复（`src/core/translator.ts`、`entrypoints/background.ts`、`entrypoints/webpage.content/`）**：
+   - 着手点：在保持固定系统提示词前缀以命中服务端 Prefix Cache 的前提下，优化视口内首屏段落的优先流式出字，并为偶发 `429` / `5xx` 超时的单个批次提供原位无感重试与备用模型平滑降级，消除整页重翻开销。
+3. **语境生词记忆闭环与词形还原精度（`src/core/nlp.ts`、`src/storage/wordbook.ts`、`entrypoints/options/`）**：
+   - 着手点：提升曲折变化词形（不规则变形、短语动词、学术复合词）的词元还原与本文词义对齐准确度；在不改变现有 `IndexedDB` 词条向后兼容性的前提下，完善生词本按阅读来源/熟练度的间隔复习筛选与增量导出能力。
+4. **新一代低延迟模型与浏览器端侧推理接入（`src/shared/constants.ts`、`src/core/translator.ts`）**：
+   - 着手点：在模型驱动适配层接入更新一代高性价比接口、原生结构化输出协议或浏览器本地推理接口（如 WebGPU / 内置本地翻译模型），对简单导航短句与深度长文采用分层路由以兼顾响应速度与译文质量。
