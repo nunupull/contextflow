@@ -5,11 +5,13 @@
 // ============================================================
 
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { resolveAiExpert } from '../core/experts';
 import { hashFnv1aSync } from '../core/hash';
 import { normalizeWhitespace } from '../core/text';
 import { IDB_NAME, IDB_VERSION, PROMPT_VERSION, normalizeLanguageCode } from '../shared/constants';
 import type {
   CacheStats,
+  CustomAiExpert,
   DictionaryEntry,
   GlossaryEntry,
   SemanticDigest,
@@ -131,40 +133,240 @@ function touchMemoryLru<V>(map: Map<string, V>, key: string, value: V, max: numb
   }
 }
 
-export function buildGlossaryFingerprint(glossary?: readonly GlossaryEntry[]): string {
-  if (!glossary || glossary.length === 0) return 'g0';
-  const sorted = [...glossary]
-    .filter((g) => g.source.trim().length > 0)
-    .sort((a, b) => a.source.localeCompare(b.source))
-    .map(
-      (g) =>
-        `${g.source.trim().toLowerCase()}=>${g.keepOriginal ? g.source.trim() : g.target.trim()}`,
-    )
-    .join('|');
-  return sorted ? hashFnv1aSync(sorted).slice(0, 8) : 'g0';
-}
+export type DocTermsInput =
+  | readonly GlossaryEntry[]
+  | Readonly<Record<string, string>>
+  | string;
 
-export function buildParagraphCacheKey(params: {
+export interface SegmentCacheKeyParams {
   maskedText: string;
+  sourceLang?: string;
   targetLang: string;
+  /** 是否开启全文语境 AI 精翻；未显式传入时，若存在文档语境（digest / docSummary / docTerms）则视为 true，否则为 false */
+  aiRefine?: boolean;
   expertId: string;
   providerId: string;
   model: string;
+  /** 显式有效系统提示词或附加自定义提示词（可选；默认还会自动解析 expertId + customExperts 的完整 systemPrompt） */
+  effectivePrompt?: string;
+  customPrompt?: string;
+  customExperts?: readonly CustomAiExpert[];
+  customGlossary?: readonly GlossaryEntry[];
+  digest?: Pick<
+    SemanticDigest,
+    'globalSummary' | 'styleRegister' | 'detectedSourceLang' | 'glossary'
+  >;
+  docSummary?: string;
+  docTerms?: DocTermsInput;
+}
+
+function stripSurroundingQuotes(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+export function normalizeDocTerms(input?: DocTermsInput): GlossaryEntry[] {
+  if (!input) return [];
+
+  if (typeof input === 'string') {
+    const out: GlossaryEntry[] = [];
+    const chunks = input.split(/\r?\n|[;|]/);
+    for (const rawChunk of chunks) {
+      const cleaned = rawChunk.trim().replace(/^[-*•]\s*/, '').trim();
+      if (!cleaned) continue;
+      const match = /^(.+?)\s*(?:->|=>|:|：|=)\s*(.+)$/.exec(cleaned);
+      if (match) {
+        const src = stripSurroundingQuotes(match[1]);
+        const trgRaw = match[2].replace(/\s*\(保持原词不译\)\s*$/, '').trim();
+        const trg = stripSurroundingQuotes(trgRaw);
+        if (!src) continue;
+        const keep = !trg || src === trg;
+        out.push({
+          source: src,
+          target: keep ? src : trg,
+          keepOriginal: keep,
+        });
+      } else {
+        const src = stripSurroundingQuotes(cleaned);
+        if (src) {
+          out.push({ source: src, target: src, keepOriginal: true });
+        }
+      }
+    }
+    return out;
+  }
+
+  if (Array.isArray(input)) {
+    const out: GlossaryEntry[] = [];
+    for (const entry of input as readonly GlossaryEntry[]) {
+      if (!entry || typeof entry !== 'object') continue;
+      const src = typeof entry.source === 'string' ? entry.source.trim() : '';
+      if (!src) continue;
+      const trg = typeof entry.target === 'string' ? entry.target.trim() : '';
+      const keep = Boolean(entry.keepOriginal) || (trg.length > 0 && src === trg);
+      out.push({
+        source: src,
+        target: keep ? src : trg || src,
+        keepOriginal: keep,
+      });
+    }
+    return out;
+  }
+
+  const out: GlossaryEntry[] = [];
+  for (const [k, v] of Object.entries(input as Readonly<Record<string, string>>)) {
+    const src = k.trim();
+    if (!src) continue;
+    const trg = typeof v === 'string' ? v.trim() : '';
+    const keep = !trg || src === trg;
+    out.push({
+      source: src,
+      target: keep ? src : trg,
+      keepOriginal: keep,
+    });
+  }
+  return out;
+}
+
+function canonicalizeGlossaryPairs(...inputs: Array<DocTermsInput | undefined>): string {
+  const seen = new Set<string>();
+  const pairs: Array<{ sourceLower: string; target: string }> = [];
+
+  for (const input of inputs) {
+    const list = normalizeDocTerms(input);
+    for (const entry of list) {
+      const src = entry.source.trim();
+      if (!src) continue;
+      const sourceLower = src.toLowerCase();
+      if (seen.has(sourceLower)) continue;
+      seen.add(sourceLower);
+      const target = entry.keepOriginal ? src : entry.target.trim() || src;
+      pairs.push({ sourceLower, target: normalizeWhitespace(target) });
+    }
+  }
+
+  if (pairs.length === 0) return '';
+
+  pairs.sort((a, b) => (a.sourceLower < b.sourceLower ? -1 : a.sourceLower > b.sourceLower ? 1 : 0));
+  return pairs.map((p) => `${p.sourceLower}=>${p.target}`).join('|');
+}
+
+export function buildGlossaryFingerprint(glossary?: DocTermsInput): string {
+  const serialized = canonicalizeGlossaryPairs(glossary);
+  return serialized ? hashFnv1aSync(serialized) : 'g0';
+}
+
+export function buildEffectivePromptFingerprint(params: {
+  expertId: string;
+  customExperts?: readonly CustomAiExpert[];
+  effectivePrompt?: string;
+  customPrompt?: string;
+}): string {
+  const resolved = resolveAiExpert(params.expertId, params.customExperts ?? []);
+  const basePrompt = normalizeWhitespace(resolved.systemPrompt);
+  const explicitEffective = params.effectivePrompt
+    ? normalizeWhitespace(params.effectivePrompt)
+    : '';
+  const explicitCustom = params.customPrompt ? normalizeWhitespace(params.customPrompt) : '';
+  return hashFnv1aSync(
+    `exp:${resolved.id}|badge:${resolved.badge}|sys:${basePrompt}|eff:${explicitEffective}|cus:${explicitCustom}`,
+  );
+}
+
+export function buildDocumentContextFingerprint(params: {
+  aiRefine?: boolean;
+  digest?: Pick<SemanticDigest, 'globalSummary' | 'styleRegister' | 'glossary'>;
+  docSummary?: string;
+  docTerms?: DocTermsInput;
   customGlossary?: readonly GlossaryEntry[];
 }): string {
-  const normalizedText = normalizeWhitespace(params.maskedText);
-  const target = normalizeLanguageCode(params.targetLang);
-  const glossaryFp = buildGlossaryFingerprint(params.customGlossary);
-  const raw = `p${PROMPT_VERSION}|${target}|${params.expertId}|${params.providerId}:${params.model}|${glossaryFp}|${normalizedText}`;
-  return hashFnv1aSync(raw);
+  const hasExplicitDocContext = Boolean(
+    params.digest ||
+      (params.docSummary !== undefined && params.docSummary.trim().length > 0) ||
+      params.docTerms !== undefined,
+  );
+  const effectiveAiRefine = params.aiRefine ?? hasExplicitDocContext;
+  if (!effectiveAiRefine) return 'ctx0';
+
+  const summaryNorm = normalizeWhitespace(
+    params.docSummary !== undefined ? params.docSummary : (params.digest?.globalSummary ?? ''),
+  );
+  const styleNorm =
+    params.docSummary !== undefined
+      ? ''
+      : normalizeWhitespace(params.digest?.styleRegister ?? '');
+
+  const docEntries =
+    params.docTerms !== undefined
+      ? normalizeDocTerms(params.docTerms)
+      : normalizeDocTerms(params.digest?.glossary);
+
+  const mergedPairs = canonicalizeGlossaryPairs(params.customGlossary, docEntries);
+  const customOnlyPairs = canonicalizeGlossaryPairs(params.customGlossary);
+
+  if (!summaryNorm && !styleNorm && mergedPairs === customOnlyPairs) {
+    return 'ctx0';
+  }
+
+  return hashFnv1aSync(`sum:${summaryNorm}|sty:${styleNorm}|terms:${mergedPairs || 'g0'}`);
 }
+
+export function buildSegmentCacheKey(params: SegmentCacheKeyParams): string {
+  const hasExplicitDocContext = Boolean(
+    params.digest ||
+      (params.docSummary !== undefined && params.docSummary.trim().length > 0) ||
+      params.docTerms !== undefined,
+  );
+  const effectiveAiRefine = params.aiRefine ?? hasExplicitDocContext;
+
+  const explicitSource = normalizeLanguageCode(params.sourceLang || 'auto');
+  const source =
+    explicitSource !== 'auto'
+      ? explicitSource
+      : effectiveAiRefine && params.digest?.detectedSourceLang
+        ? normalizeLanguageCode(params.digest.detectedSourceLang)
+        : 'auto';
+  const target = normalizeLanguageCode(params.targetLang);
+  const refineFlag = effectiveAiRefine ? 'r1' : 'r0';
+  const normalizedText = normalizeWhitespace(params.maskedText);
+
+  const promptFp = buildEffectivePromptFingerprint({
+    expertId: params.expertId,
+    customExperts: params.customExperts,
+    effectivePrompt: params.effectivePrompt,
+    customPrompt: params.customPrompt,
+  });
+  const glossaryFp = buildGlossaryFingerprint(params.customGlossary);
+  const docCtxFp = buildDocumentContextFingerprint({
+    aiRefine: effectiveAiRefine,
+    digest: params.digest,
+    docSummary: params.docSummary,
+    docTerms: params.docTerms,
+    customGlossary: params.customGlossary,
+  });
+
+  const raw = `p${PROMPT_VERSION}|${source}->${target}|${refineFlag}|${params.expertId}|${promptFp}|${params.providerId}:${params.model}|${glossaryFp}|${docCtxFp}|${normalizedText}`;
+  return `p${PROMPT_VERSION}:${hashFnv1aSync(raw)}`;
+}
+
+export const buildParagraphCacheKey = buildSegmentCacheKey;
 
 export function buildDigestCacheKey(params: {
   url: string;
   title: string;
   sampleText: string;
+  sourceLang?: string;
   targetLang: string;
   expertSetting: string;
+  customExperts?: readonly CustomAiExpert[];
+  customGlossary?: readonly GlossaryEntry[];
   providerId: string;
   model: string;
 }): string {
@@ -176,9 +378,24 @@ export function buildDigestCacheKey(params: {
     // keep raw url
   }
   const sampleFp = hashFnv1aSync(normalizeWhitespace(params.sampleText).slice(0, 1600));
+  const source = normalizeLanguageCode(params.sourceLang || 'auto');
   const target = normalizeLanguageCode(params.targetLang);
-  const raw = `d${PROMPT_VERSION}|${cleanUrl}|${params.title.trim()}|${target}|${params.expertSetting}|${params.providerId}:${params.model}|${sampleFp}`;
-  return hashFnv1aSync(raw);
+  const promptFp =
+    params.expertSetting && params.expertSetting !== 'auto'
+      ? buildEffectivePromptFingerprint({
+          expertId: params.expertSetting,
+          customExperts: params.customExperts,
+        })
+      : params.customExperts && params.customExperts.length > 0
+        ? hashFnv1aSync(
+            params.customExperts
+              .map((c) => `${c.id}:${c.badge}:${normalizeWhitespace(c.systemPrompt)}:${(c.urlPatterns ?? []).join(',')}`)
+              .join('|'),
+          )
+        : 'auto0';
+  const glossaryFp = buildGlossaryFingerprint(params.customGlossary);
+  const raw = `d${PROMPT_VERSION}|${cleanUrl}|${params.title.trim()}|${source}->${target}|${params.expertSetting}|${promptFp}|${glossaryFp}|${params.providerId}:${params.model}|${sampleFp}`;
+  return `d${PROMPT_VERSION}:${hashFnv1aSync(raw)}`;
 }
 
 export function buildDictionaryCacheKey(word: string, targetLang = 'zh-CN'): string {

@@ -19,7 +19,7 @@ export const APP_NAME = 'ContextFlow AI 网页精翻';
 export const APP_SHORT_NAME = 'AI 网页精翻';
 
 export const SCHEMA_VERSION = 1;
-export const PROMPT_VERSION = 1;
+export const PROMPT_VERSION = 2;
 
 export const SETTINGS_STORAGE_KEY = 'contextflow_web_settings_v1';
 export const TELEMETRY_STORAGE_KEY = 'contextflow_web_telemetry_v1';

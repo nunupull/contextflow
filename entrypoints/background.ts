@@ -12,6 +12,7 @@ import {
   mergeDictionaryEntries,
   normalizeLookupWord,
   normalizeWhitespace,
+  resolveAiExpert,
   routeExpertHeuristic,
   runWebpagePreflight,
   translateParagraphBatch,
@@ -53,7 +54,8 @@ import type {
 } from '../src/shared/types';
 import {
   buildDigestCacheKey,
-  buildParagraphCacheKey,
+  buildDocumentContextFingerprint,
+  buildSegmentCacheKey,
   clearAllCache,
   clearWordbook,
   computeWordbookStatsFromEntries,
@@ -499,8 +501,11 @@ export async function handleClientMessage(
           url: msg.url,
           title: msg.title,
           sampleText: msg.sampleText,
+          sourceLang: preflightInput.sourceLang,
           targetLang,
           expertSetting: settings.refine.expertId,
+          customExperts: settings.refine.customExperts,
+          customGlossary: settings.translation.customGlossary,
           providerId: profile.id,
           model: profile.model,
         });
@@ -544,13 +549,15 @@ export async function handleClientMessage(
       case 'WEBPAGE_TRANSLATE_BATCH': {
         const settings = await getSettings();
         const profile = getActiveLlmProfile(settings);
+        const sourceLang = msg.sourceLang || settings.translation.sourceLang;
         const targetLang = normalizeLanguageCode(
           msg.targetLang || settings.translation.targetLang,
         );
+        const activeDigest = settings.refine.enabled ? msg.digest : undefined;
         const effectiveExpertId =
-          msg.digest?.expertId &&
+          activeDigest?.expertId &&
           (settings.refine.expertId === 'auto' || !settings.refine.expertId)
-            ? msg.digest.expertId
+            ? activeDigest.expertId
             : settings.refine.expertId === 'auto'
               ? routeExpertHeuristic({
                   url: msg.url,
@@ -561,13 +568,17 @@ export async function handleClientMessage(
               : settings.refine.expertId;
 
         const itemCacheKeys = msg.items.map((item) =>
-          buildParagraphCacheKey({
+          buildSegmentCacheKey({
             maskedText: item.text,
+            sourceLang,
             targetLang,
+            aiRefine: settings.refine.enabled,
             expertId: effectiveExpertId,
             providerId: profile.id,
             model: profile.model,
+            customExperts: settings.refine.customExperts,
             customGlossary: settings.translation.customGlossary,
+            digest: activeDigest,
           }),
         );
 
@@ -606,16 +617,11 @@ export async function handleClientMessage(
 
         // 100% 命中本地持久化缓存：0 次大模型 API 调用，< 10ms 直接秒回！
         if (uncachedItems.length === 0) {
-          const preview = routeExpertHeuristic({
-            url: msg.url,
-            title: msg.title,
-            configuredExpertId: effectiveExpertId,
-            customExperts: settings.refine.customExperts,
-          });
+          const resolved = resolveAiExpert(effectiveExpertId, settings.refine.customExperts);
           return okResponse({
             translations,
-            resolvedExpertId: preview.expertId,
-            resolvedExpertBadge: msg.digest?.domainBadge || preview.badge,
+            resolvedExpertId: resolved.id,
+            resolvedExpertBadge: activeDigest?.domainBadge || resolved.badge,
             cachedParagraphHits,
             inputTokens: 0,
             outputTokens: 0,
@@ -628,7 +634,7 @@ export async function handleClientMessage(
           const batchOut = await translateParagraphBatch({
             adapter,
             items: uncachedItems.map(({ id, text }) => ({ id, text })),
-            sourceLang: msg.sourceLang || settings.translation.sourceLang,
+            sourceLang,
             targetLang,
             title: msg.title,
             url: msg.url,
@@ -636,7 +642,7 @@ export async function handleClientMessage(
             expertId: effectiveExpertId,
             customExperts: settings.refine.customExperts,
             customGlossary: settings.translation.customGlossary,
-            digest: msg.digest,
+            digest: activeDigest,
             precedingContext: msg.precedingContext,
             lookaheadContext: msg.lookaheadContext,
             temperature: settings.llm.temperature,
@@ -707,13 +713,15 @@ export async function handleClientMessage(
           );
         }
 
+        const sourceLang = msg.sourceLang || settings.translation.sourceLang;
         const targetLang = normalizeLanguageCode(
           msg.targetLang || settings.translation.targetLang,
         );
+        const activeDigest = settings.refine.enabled ? msg.digest : undefined;
         const effectiveExpertId =
-          msg.digest?.expertId &&
+          activeDigest?.expertId &&
           (settings.refine.expertId === 'auto' || !settings.refine.expertId)
-            ? msg.digest.expertId
+            ? activeDigest.expertId
             : settings.refine.expertId === 'auto'
               ? routeExpertHeuristic({
                   url: msg.url,
@@ -723,29 +731,28 @@ export async function handleClientMessage(
                 }).expertId
               : settings.refine.expertId;
 
-        const selCacheKey = buildParagraphCacheKey({
+        const selCacheKey = buildSegmentCacheKey({
           maskedText: `sel:${msg.text.trim()}|ctx:${(msg.contextText ?? '').slice(0, 180)}`,
+          sourceLang,
           targetLang,
+          aiRefine: settings.refine.enabled,
           expertId: effectiveExpertId,
           providerId: profile.id,
           model: profile.model,
+          customExperts: settings.refine.customExperts,
           customGlossary: settings.translation.customGlossary,
+          digest: activeDigest,
         });
 
         if (settings.cache.enabled) {
           const hit = await getCachedParagraph(selCacheKey);
           if (hit) {
             await recordParagraphCacheHits(1, false);
-            const route = routeExpertHeuristic({
-              url: msg.url,
-              title: msg.title,
-              configuredExpertId: effectiveExpertId,
-              customExperts: settings.refine.customExperts,
-            });
+            const resolved = resolveAiExpert(effectiveExpertId, settings.refine.customExperts);
             return okResponse({
               translation: hit,
-              resolvedExpertId: route.expertId,
-              resolvedExpertBadge: msg.digest?.domainBadge || route.badge,
+              resolvedExpertId: resolved.id,
+              resolvedExpertBadge: activeDigest?.domainBadge || resolved.badge,
               cached: true,
             });
           }
@@ -759,13 +766,13 @@ export async function handleClientMessage(
             contextText: msg.contextText,
             url: msg.url,
             title: msg.title,
-            sourceLang: msg.sourceLang || settings.translation.sourceLang,
+            sourceLang,
             targetLang,
             refineEnabled: settings.refine.enabled,
             expertId: effectiveExpertId,
             customExperts: settings.refine.customExperts,
             customGlossary: settings.translation.customGlossary,
-            digest: msg.digest,
+            digest: activeDigest,
           });
 
           if (settings.cache.enabled && selOut.result.translation) {
@@ -880,8 +887,13 @@ export async function handleClientMessage(
         }
 
         const hadBaseLexicalContent = Boolean(baseEntry && baseEntry.meanings.length > 0);
+        const lookupDocCtxFp = buildDocumentContextFingerprint({
+          aiRefine: settings.refine.enabled,
+          digest: settings.refine.enabled ? msg.digest : undefined,
+          customGlossary: settings.translation.customGlossary,
+        });
         const sentCacheKey = rawSentence
-          ? `${targetLang}|${word}|${normalizeWhitespace(rawSentence).slice(0, 260)}`
+          ? `${targetLang}|${lookupDocCtxFp}|${word}|${normalizeWhitespace(rawSentence).slice(0, 260)}`
           : '';
         const cachedSentCtx =
           settings.cache.enabled && sentCacheKey

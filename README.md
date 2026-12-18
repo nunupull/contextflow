@@ -56,20 +56,33 @@ ContextFlow 存在的意义，是面向外刊与专业资料阅读者，把**「
 
 ## 快速安装
 
-适用于新版 **Chrome** 或 **Microsoft Edge**（Manifest V3）。本地构建需要安装 Node.js 18 或更高版本。
+适用于新版 **Chrome** 或 **Microsoft Edge**（Manifest V3）。
+
+### 方式一：直接下载预构建包（无需安装 Node.js）
+
+1. 前往 [GitHub Releases](https://github.com/nunupull/contextflow/releases) 下载最新版本的 `contextflow-v1.0.1-chrome-mv3.zip`（或对应版本的 `*-chrome-mv3.zip`），解压到本地任意目录。
+2. 在 Chrome 地址栏打开 `chrome://extensions`（Edge 打开 `edge://extensions`），开启右上角「开发者模式」。
+3. 点击「加载已解压的扩展程序」，选择刚才解压出的目录（该目录下直接包含 `manifest.json`）即可完成安装。
+
+### 方式二：从源码构建
+
+本地构建需要安装 Node.js 22.12 或更高版本（推荐 Node.js 24 LTS）。
 
 1. 克隆仓库并执行构建：
 
 ```bash
 git clone https://github.com/nunupull/contextflow.git
 cd contextflow
-npm install && npm run build
+npm ci && npm run build
 ```
 
 2. 在 Chrome 地址栏打开 `chrome://extensions`（Edge 打开 `edge://extensions`），开启右上角「开发者模式」。
 3. 点击「加载已解压的扩展程序」，选择仓库下构建生成的 **`.output/chrome-mv3`** 文件夹。
-4. 点击浏览器工具栏中的扩展图标，填入所用模型接口的 API Key（默认选中 DeepSeek，连接本机 Ollama 时无需填写密钥）并保存。
-5. 打开外文网页，按快捷键 `Alt+A`、点击弹窗中的「翻译当前网页」，或移至页面右侧边缘点击自动收拢的「译」侧边按钮（悬停后也可点左上角 `×` 隐藏该按钮）即可开始翻译。安装前已打开的旧标签页无需手动刷新。
+
+### 配置密钥与开始翻译
+
+1. 点击浏览器工具栏中的扩展图标，填入所用模型接口的 API Key（默认选中 DeepSeek，连接本机 Ollama 时无需填写密钥）并保存。
+2. 打开外文网页，按快捷键 `Alt+A`、点击弹窗中的「翻译当前网页」，或移至页面右侧边缘点击自动收拢的「译」侧边按钮（悬停后也可点左上角 `×` 隐藏该按钮）即可开始翻译。安装前已打开的旧标签页无需手动刷新。
 
 ## 支持的接口
 
@@ -94,7 +107,7 @@ npm install && npm run build
 | 连接本机 Ollama 报错 | 浏览器扩展请求带有 `chrome-extension://` 来源头，启动 Ollama 前请设置环境变量 `OLLAMA_ORIGINS=*` 并重启 Ollama 服务。 |
 | 接口提示 401 / 429 或超时 | 在扩展设置页点击「测试连接」，检查密钥、接口地址和模型名称是否正确；若遇到接口限流或长文耗时较久，可换用响应更快的轻量模型。 |
 | 单击单词未弹出词典卡 | 在弹窗或设置页「排版与交互」中确认点词查词已开启。页面上的超链接、按钮、输入框与代码块默认不触发单击查词，以免影响正常页面操作。 |
-| 修改提示词后仍显示旧译文 | 已译段落默认缓存在本地以便下次打开时直接复用。在设置页「缓存与用量」中清空翻译缓存后重新翻译即可。 |
+| 想强制刷新已缓存的译文 | 已译段落会按模型、提示词与当前文章语境指纹缓存在本地以便重读时复用。若想强制重新生成同一语境下的译文，可在设置页「缓存与用量」中清空翻译缓存后重新翻译。 |
 
 ## 数据如何处理
 
@@ -104,7 +117,7 @@ npm install && npm run build
 
 项目基于 [WXT](https://wxt.dev/)、React 19 与 TypeScript 构建。`entrypoints/` 存放 MV3 后台脚本（`background.ts`）、页面内容脚本（`webpage.content/`）、工具栏弹窗（`popup/`）和设置与生词本页面（`options/`）。`src/core/` 包含正文段落扫描、行内标签保护与还原、体裁识别、术语提取、分段翻译和生词本导出逻辑；`src/providers/` 为各家大模型与词典接口适配层；`src/storage/` 封装本地配置与 `IndexedDB` 存储；`tests/` 包含 Vitest 单元测试和基于本地模拟服务的 Playwright 端到端检查。
 
-在仓库根目录使用 Node.js 18+ 运行以下命令：
+在仓库根目录使用 Node.js 22.12 或更高版本（推荐 Node.js 24 LTS）运行以下命令：
 
 ```bash
 # 类型检查

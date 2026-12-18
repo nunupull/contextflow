@@ -1,6 +1,9 @@
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'wxt';
 
+const require = createRequire(import.meta.url);
+const pkg = require('./package.json') as { version: string };
 const srcDir = fileURLToPath(new URL('./src', import.meta.url));
 
 export default defineConfig({
@@ -19,7 +22,7 @@ export default defineConfig({
     name: 'ContextFlow AI 网页精翻',
     short_name: 'AI 网页精翻',
     description: '100% BYOK 解锁 AI 专家智能路由与全文上下文 AI 精翻的沉浸式双语网页翻译扩展',
-    version: '1.0.0',
+    version: pkg.version,
     permissions: [
       'storage',
       'tabs',

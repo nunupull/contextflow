@@ -187,9 +187,7 @@ function isNavigationHeaderElement(headerEl: Element): boolean {
 const BLOCK_LIKE_DISPLAY_VALUES = new Set([
   'block',
   'flex',
-  'inline-flex',
   'grid',
-  'inline-grid',
   'list-item',
   'table',
   'table-cell',
@@ -197,10 +195,28 @@ const BLOCK_LIKE_DISPLAY_VALUES = new Set([
 ]);
 
 const BLOCK_DISPLAY_CLASS_RE =
-  /(?:^|\s)(?:block|flex|grid|inline-flex|inline-grid|line-clamp-\d+)(?:\s|$)/;
+  /(?:^|\s)(?:block|flex|grid|line-clamp-\d+)(?:\s|$)/;
+
+const INLINE_PROSE_LEAF_ANCESTOR_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, figcaption';
 
 function isBlockRenderedSpan(spanEl: Element, doc: Document): boolean {
+  // 语义段落/标题（<p>, <h1>..<h6>, <figcaption>）内部的 <span>（如 float:left 首字下沉 <span class="dropcap">W</span> 或行内徽标）永远属于所属段落本身，不能拆成独立块
+  if (spanEl.closest?.(INLINE_PROSE_LEAF_ANCESTOR_SELECTOR)) {
+    return false;
+  }
+  const textSample = (spanEl.textContent ?? '').trim();
+  if (textSample.length <= 2) {
+    return false;
+  }
+
   const styleAttr = spanEl.getAttribute?.('style') ?? '';
+  const inlineFloat =
+    (spanEl as HTMLElement).style?.cssFloat?.toLowerCase?.() ||
+    parseInlineStyleProp(styleAttr, 'float');
+  if (inlineFloat === 'left' || inlineFloat === 'right') {
+    return false;
+  }
+
   const inlineDisplay =
     (spanEl as HTMLElement).style?.display?.toLowerCase?.() ||
     parseInlineStyleProp(styleAttr, 'display');
@@ -217,6 +233,9 @@ function isBlockRenderedSpan(spanEl: Element, doc: Document): boolean {
   if (view && typeof view.getComputedStyle === 'function') {
     try {
       const cs = view.getComputedStyle(spanEl);
+      if (cs?.float === 'left' || cs?.float === 'right') {
+        return false;
+      }
       if (cs?.display && BLOCK_LIKE_DISPLAY_VALUES.has(cs.display)) {
         return true;
       }

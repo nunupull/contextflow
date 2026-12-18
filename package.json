@@ -1,9 +1,12 @@
 {
   "name": "contextflow-ai-webpage-refine",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "结合全文语境进行双语网页翻译的 Chrome / Edge 扩展，内置点词词典、原位词义标注与生词本",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "postinstall": "wxt prepare",
     "dev": "wxt",
@@ -14,7 +17,8 @@
     "prepare:wxt": "wxt prepare",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "verify:release": "node scripts/check-release.mjs"
   },
   "dependencies": {
     "idb": "^8.0.2",

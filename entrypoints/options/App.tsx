@@ -728,7 +728,7 @@ export const App: React.FC = () => {
                   {APP_NAME}
                 </h1>
                 <span className="rounded-[5px] border border-[#0EA5E9]/35 bg-[#0EA5E9]/14 px-[7px] py-[1px] text-[11px] font-semibold text-[#7DD3FC]">
-                  v1.0 Pure Web
+                  v{typeof chrome !== 'undefined' && chrome.runtime?.getManifest ? chrome.runtime.getManifest().version : '1.0.1'} Pure Web
                 </span>
               </div>
               <p className="m-0 mt-[2px] text-[12px] text-[#8E95A5]">
