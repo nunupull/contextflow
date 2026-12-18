@@ -1,0 +1,967 @@
+/* ============================================================
+   ContextFlow AI 网页精翻 — 注入式双语排版主题、零遮挡微胶囊与权威词典卡片样式
+   严格规范：100% 使用 px / em 单位（零 r-e-m），兼容任意明暗宿主网页
+   ============================================================ */
+
+/* 1. 双语译文块容器 (<font class="notranslate cf-web-trans">) */
+font.cf-web-trans[data-cf-injected="1"] {
+  display: block;
+  box-sizing: border-box;
+  margin-top: 6px;
+  margin-bottom: 2px;
+  font-size: calc(0.96em * var(--cf-font-scale, 1));
+  line-height: 1.68;
+  font-weight: normal;
+  letter-spacing: 0.01em;
+  color: inherit;
+  opacity: 0.92;
+  word-break: break-word;
+  overflow-wrap: break-word;
+  unicode-bidi: plaintext;
+  transition: opacity 0.18s ease, filter 0.18s ease;
+}
+
+/* 标题内双语译文紧凑行高 */
+h1 > font.cf-web-trans[data-cf-injected="1"],
+h2 > font.cf-web-trans[data-cf-injected="1"],
+h3 > font.cf-web-trans[data-cf-injected="1"],
+h4 > font.cf-web-trans[data-cf-injected="1"],
+h5 > font.cf-web-trans[data-cf-injected="1"],
+h6 > font.cf-web-trans[data-cf-injected="1"] {
+  font-size: calc(0.86em * var(--cf-font-scale, 1));
+  line-height: 1.38;
+  font-weight: 600;
+  margin-top: 5px;
+}
+
+/* 2. 四大双语视觉主题预设 */
+
+/* 主题 A: 经典左线对照 (classic-line) */
+html[data-cf-theme="classic-line"] font.cf-web-trans[data-cf-injected="1"],
+html:not([data-cf-theme]) font.cf-web-trans[data-cf-injected="1"] {
+  border-left: 3px solid rgba(14, 165, 233, 0.72);
+  padding-left: 10px;
+}
+
+html[data-cf-theme="classic-line"] font.cf-web-trans[data-cf-injected="1"][data-cf-rtl="1"],
+html:not([data-cf-theme]) font.cf-web-trans[data-cf-injected="1"][data-cf-rtl="1"] {
+  border-left: none;
+  padding-left: 0;
+  border-right: 3px solid rgba(14, 165, 233, 0.72);
+  padding-right: 10px;
+  text-align: right;
+}
+
+/* 主题 B: 纯净无痕段落 (immersive-clean) */
+html[data-cf-theme="immersive-clean"] font.cf-web-trans[data-cf-injected="1"] {
+  border: none;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+/* 主题 C: 柔和虚线标注 (dashed-underline) */
+html[data-cf-theme="dashed-underline"] font.cf-web-trans[data-cf-injected="1"] {
+  border-left: none;
+  padding-left: 0;
+  padding-bottom: 3px;
+  border-bottom: 1px dashed rgba(14, 165, 233, 0.48);
+}
+
+/* 主题 D: 防剧透毛玻璃·悬停显字 (learning-blur) */
+html[data-cf-theme="learning-blur"] font.cf-web-trans[data-cf-injected="1"] {
+  border-left: 3px solid rgba(20, 184, 166, 0.55);
+  padding-left: 10px;
+  filter: blur(5px);
+  opacity: 0.72;
+  cursor: pointer;
+  user-select: none;
+}
+
+html[data-cf-theme="learning-blur"] font.cf-web-trans[data-cf-injected="1"]:hover,
+html[data-cf-theme="learning-blur"] font.cf-web-trans[data-cf-injected="1"]:focus-within {
+  filter: blur(0px);
+  opacity: 0.96;
+  user-select: text;
+}
+
+/* RTL 目标语言对齐增强 */
+font.cf-web-trans[data-cf-injected="1"][data-cf-rtl="1"] {
+  text-align: right;
+}
+
+/* 3. 仅看译文模式 (translation-only) —— 零破坏隐藏原文，无损保留标题/正文原始字号 */
+html[data-cf-mode="translation-only"] [data-cf-translated="1"] {
+  font-size: 0px !important;
+  line-height: 0 !important;
+  color: transparent !important;
+}
+
+html[data-cf-mode="translation-only"] [data-cf-translated="1"] > :not(.cf-web-trans),
+html[data-cf-mode="translation-only"] [data-cf-translated="1"] .cf-word-trace[data-cf-trace="1"] {
+  display: none !important;
+}
+
+html[data-cf-mode="translation-only"] [data-cf-translated="1"] > font.cf-web-trans[data-cf-injected="1"] {
+  font-size: calc(var(--cf-host-fs, 16px) * var(--cf-font-scale, 1)) !important;
+  line-height: var(--cf-host-lh, 1.68) !important;
+  color: var(--cf-host-color, #1e293b) !important;
+  margin-top: 0px !important;
+  border-left: none !important;
+  border-right: none !important;
+  border-bottom: none !important;
+  padding-left: 0px !important;
+  padding-right: 0px !important;
+  filter: none !important;
+  opacity: 1 !important;
+}
+
+/* 译文内嵌超链接与行内代码温和样式保护 */
+font.cf-web-trans[data-cf-injected="1"] a {
+  color: #0284c7;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* 4. 右下角零视野遮挡微状态胶囊 (cf-web-status-pill) */
+.cf-web-status-pill {
+  position: fixed;
+  bottom: 14px;
+  right: 14px;
+  z-index: 2147483645;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 360px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.26);
+  box-shadow: 0 8px 22px rgba(2, 6, 23, 0.34);
+  backdrop-filter: blur(10px);
+  color: #f8fafc;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  font-size: 11.5px;
+  line-height: 16px;
+  user-select: none;
+  opacity: 1;
+  transform: translateY(0px) scale(1);
+  transition: opacity 0.24s ease, transform 0.24s ease;
+}
+
+.cf-web-status-pill[data-collapsed="1"]:not([data-peek="1"]) {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px) scale(0.96);
+}
+
+.cf-web-status-pill[data-phase="error"] {
+  background: rgba(69, 10, 10, 0.95);
+  border-color: rgba(248, 113, 113, 0.55);
+  border-radius: 14px;
+}
+
+.cf-web-pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.85);
+}
+
+.cf-web-status-pill[data-phase="ready"] .cf-web-pill-dot {
+  background: #10b981;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.8);
+}
+
+.cf-web-status-pill[data-phase="error"] .cf-web-pill-dot {
+  background: #f87171;
+  box-shadow: 0 0 8px rgba(248, 113, 113, 0.8);
+}
+
+.cf-web-pill-expert {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.25), rgba(20, 184, 166, 0.25));
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cf-web-pill-status {
+  color: #e2e8f0;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 136px;
+}
+
+.cf-web-status-pill[data-phase="error"] .cf-web-pill-status {
+  white-space: normal;
+  max-width: 260px;
+  color: #fecaca;
+}
+
+.cf-web-pill-btn {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f1f5f9;
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 10.5px;
+  line-height: 15px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.cf-web-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.cf-web-pill-btn-restore {
+  color: #cbd5e1;
+  border-color: rgba(148, 163, 184, 0.24);
+}
+
+.cf-web-pill-btn-restore:hover {
+  color: #ffffff;
+  border-color: rgba(248, 113, 113, 0.48);
+  background: rgba(239, 68, 68, 0.2);
+}
+
+.cf-web-pill-close {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 14px;
+  line-height: 15px;
+  padding: 1px 4px;
+  cursor: pointer;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.cf-web-pill-close:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* 5. 右侧边缘自动贴边半隐悬浮球 (cf-web-float-dock / cf-web-float-ball / cf-web-float-hide) */
+.cf-web-float-dock {
+  position: fixed;
+  right: 0px;
+  top: 58%;
+  z-index: 2147483644;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-left: 8px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  user-select: none;
+  touch-action: none;
+}
+
+.cf-web-float-dock[data-fullscreen-hidden="1"] {
+  display: none !important;
+}
+
+.cf-web-float-ball {
+  appearance: none;
+  width: 13px;
+  height: 36px;
+  padding: 0px;
+  border-radius: 10px 0px 0px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-right: none;
+  background: linear-gradient(135deg, #0ea5e9 0%, #0d9488 100%);
+  color: transparent;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  box-shadow: none;
+  opacity: 0.36;
+  transition: width 0.18s ease, opacity 0.18s ease, color 0.14s ease, box-shadow 0.18s ease;
+}
+
+.cf-web-float-ball[data-active="1"] {
+  background: linear-gradient(135deg, #10b981 0%, #0284c7 100%);
+  opacity: 0.5;
+}
+
+.cf-web-float-dock:hover .cf-web-float-ball,
+.cf-web-float-dock:focus-within .cf-web-float-ball,
+.cf-web-float-dock[data-dragging="1"] .cf-web-float-ball {
+  width: 38px;
+  color: #ffffff;
+  opacity: 1;
+  box-shadow: -4px 6px 18px rgba(14, 165, 233, 0.36);
+}
+
+.cf-web-float-hide {
+  position: absolute;
+  left: 1px;
+  top: 0px;
+  width: 17px;
+  height: 17px;
+  padding: 0px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  background: rgba(15, 23, 42, 0.94);
+  color: #cbd5e1;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 12px;
+  line-height: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.82);
+  transition: opacity 0.15s ease, transform 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.cf-web-float-dock:hover .cf-web-float-hide,
+.cf-web-float-dock:focus-within .cf-web-float-hide {
+  opacity: 1;
+  pointer-events: auto;
+  transform: scale(1);
+}
+
+.cf-web-float-hide:hover {
+  background: #ef4444;
+  border-color: #f87171;
+  color: #ffffff;
+}
+
+/* 6. 鼠标划词快速精翻触发钮与浮层卡片 (cf-web-selection-*) */
+.cf-web-selection-trigger {
+  position: fixed;
+  z-index: 2147483646;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(15, 23, 42, 0.94);
+  color: #7dd3fc;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.35);
+  user-select: none;
+}
+
+.cf-web-selection-trigger:hover {
+  background: rgba(14, 165, 233, 0.95);
+  color: #ffffff;
+}
+
+.cf-web-selection-popover {
+  position: fixed;
+  z-index: 2147483646;
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  box-shadow: 0 14px 36px rgba(2, 6, 23, 0.48);
+  backdrop-filter: blur(12px);
+  color: #f8fafc;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.cf-web-selection-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 11px;
+  color: #7dd3fc;
+  font-weight: 600;
+}
+
+.cf-web-selection-result {
+  color: #f1f5f9;
+  font-size: 13px;
+  line-height: 1.65;
+  word-break: break-word;
+}
+
+.cf-web-selection-note {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.2);
+  color: #94a3b8;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* 7. 非破坏性点词高亮 (CSS Custom Highlight API) */
+::highlight(cf-dict-word) {
+  background-color: rgba(14, 165, 233, 0.24);
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(56, 189, 248, 0.9);
+}
+
+/* 8. 页内权威双语词典与生词本悬浮卡 (cf-web-dict-card) */
+.cf-web-dict-card {
+  position: fixed;
+  z-index: 2147483647;
+  box-sizing: border-box;
+  width: 356px;
+  max-width: calc(100vw - 24px);
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.97);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  box-shadow: 0 18px 44px rgba(2, 6, 23, 0.56), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  backdrop-filter: blur(14px);
+  color: #f8fafc;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  font-size: 12.5px;
+  line-height: 1.55;
+  text-align: left;
+  letter-spacing: normal;
+  font-weight: 400;
+  overflow: hidden;
+}
+
+.cf-web-dict-card *,
+.cf-web-dict-card *::before,
+.cf-web-dict-card *::after {
+  box-sizing: border-box;
+}
+
+.cf-dict-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 13px 8px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.cf-dict-headword-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cf-dict-headword-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cf-dict-headword {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 22px;
+  color: #f8fafc;
+  word-break: break-word;
+}
+
+.cf-dict-lemma-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: #7dd3fc;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 15px;
+}
+
+.cf-dict-tags-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cf-dict-stars {
+  color: #fbbf24;
+  font-size: 11px;
+  line-height: 14px;
+  letter-spacing: 0.5px;
+}
+
+.cf-dict-exam-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  font-size: 10px;
+  line-height: 13px;
+  font-weight: 500;
+}
+
+.cf-dict-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.cf-dict-wordbook-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 15px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.cf-dict-wordbook-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.cf-dict-wordbook-btn[data-saved="1"] {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.cf-dict-wordbook-btn[data-saved="1"]:hover {
+  background: rgba(245, 158, 11, 0.26);
+}
+
+.cf-dict-phonetics-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px 13px;
+  background: rgba(2, 6, 23, 0.32);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+}
+
+.cf-dict-audio-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(30, 41, 59, 0.78);
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 11.5px;
+  line-height: 16px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.cf-dict-audio-btn:hover {
+  background: rgba(14, 165, 233, 0.2);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #ffffff;
+}
+
+.cf-dict-audio-btn[data-playing="1"] {
+  background: rgba(14, 165, 233, 0.28);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #7dd3fc;
+}
+
+.cf-dict-body {
+  max-height: 310px;
+  overflow-y: auto;
+  padding: 10px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.cf-dict-ai-banner {
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.16), rgba(20, 184, 166, 0.14));
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cf-dict-ai-banner[data-loading="1"] {
+  opacity: 0.78;
+}
+
+.cf-dict-ai-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #38bdf8;
+  line-height: 14px;
+}
+
+.cf-dict-ai-meaning {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #f0f9ff;
+  line-height: 18px;
+  word-break: break-word;
+}
+
+.cf-dict-meanings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cf-dict-meaning-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.cf-dict-pos-badge {
+  display: inline-block;
+  min-width: 32px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(14, 165, 233, 0.14);
+  color: #7dd3fc;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.cf-dict-def-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cf-dict-def-zh {
+  color: #f1f5f9;
+  font-size: 12.5px;
+  line-height: 18px;
+  word-break: break-word;
+}
+
+.cf-dict-def-en {
+  color: #94a3b8;
+  font-size: 11px;
+  line-height: 15.5px;
+  word-break: break-word;
+}
+
+.cf-dict-forms-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-top: 3px;
+}
+
+.cf-dict-form-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+.cf-dict-etymology {
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(30, 41, 59, 0.55);
+  border: 1px dashed rgba(148, 163, 184, 0.22);
+  color: #94a3b8;
+  font-size: 11px;
+  line-height: 16px;
+  word-break: break-word;
+}
+
+.cf-dict-examples-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.cf-dict-section-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #94a3b8;
+  line-height: 14px;
+}
+
+.cf-dict-example-item {
+  padding-left: 8px;
+  border-left: 2px solid rgba(56, 189, 248, 0.4);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cf-dict-example-src {
+  color: #e2e8f0;
+  font-size: 11.5px;
+  line-height: 16.5px;
+  word-break: break-word;
+}
+
+.cf-dict-example-src strong {
+  color: #7dd3fc;
+  font-weight: 700;
+}
+
+.cf-dict-example-origin {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0px 4px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.14);
+  color: #94a3b8;
+  font-size: 9.5px;
+  line-height: 13px;
+}
+
+.cf-dict-example-tgt {
+  color: #94a3b8;
+  font-size: 11px;
+  line-height: 15.5px;
+  word-break: break-word;
+}
+
+.cf-dict-empty-hint {
+  color: #94a3b8;
+  font-size: 11.5px;
+  line-height: 17px;
+  padding: 4px 0px;
+}
+
+.cf-dict-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: rgba(2, 6, 23, 0.45);
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.cf-dict-open-wb-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #7dd3fc;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cf-dict-open-wb-btn:hover {
+  color: #bae6fd;
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.cf-dict-footer-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.cf-dict-trace-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(30, 41, 59, 0.85);
+  color: #94a3b8;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.cf-dict-trace-btn:hover {
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.4);
+}
+
+.cf-dict-trace-btn[data-active="1"] {
+  background: rgba(14, 165, 233, 0.22);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+}
+
+.cf-dict-trigger-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.cf-dict-trigger-opt {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.cf-dict-trigger-opt:hover {
+  color: #e2e8f0;
+}
+
+.cf-dict-trigger-opt[data-active="1"] {
+  background: rgba(14, 165, 233, 0.28);
+  color: #7dd3fc;
+}
+
+/* 9. 查词后原位词义留痕 (cf-word-trace & cf-word-gloss) — 零行高畸变 & 剪贴板零污染 */
+.cf-word-trace[data-cf-trace="1"] {
+  display: inline;
+  border-bottom: 1.5px dashed rgba(14, 165, 233, 0.65);
+  padding-bottom: 1px;
+  border-radius: 2px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.cf-word-trace[data-cf-trace="1"]:hover {
+  background-color: rgba(14, 165, 233, 0.12);
+  border-bottom-color: rgba(14, 165, 233, 0.95);
+}
+
+.cf-word-trace[data-cf-trace="1"][data-cf-surface="dark"] {
+  border-bottom-color: rgba(56, 189, 248, 0.72);
+}
+
+.cf-word-trace[data-cf-trace="1"][data-cf-surface="dark"]:hover {
+  background-color: rgba(56, 189, 248, 0.16);
+  border-bottom-color: rgba(125, 211, 252, 0.95);
+}
+
+.cf-word-gloss[data-cf-gloss="1"] {
+  display: inline-block;
+  box-sizing: border-box;
+  margin: 0px 2px 0px 3px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  font-size: 0.76em;
+  line-height: 1.3;
+  font-weight: 500;
+  font-style: normal;
+  letter-spacing: 0px;
+  text-indent: 0px;
+  text-transform: none;
+  text-decoration: none;
+  vertical-align: baseline;
+  user-select: none;
+  -webkit-user-select: none;
+  white-space: nowrap;
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.12);
+  border: 1px solid rgba(14, 165, 233, 0.28);
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.cf-word-trace[data-cf-trace="1"][data-cf-surface="dark"] > .cf-word-gloss[data-cf-gloss="1"] {
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+}
+
+.cf-word-trace[data-cf-trace="1"][data-cf-contextual="1"] > .cf-word-gloss[data-cf-gloss="1"] {
+  border-color: rgba(14, 165, 233, 0.44);
+}
+
+.cf-word-trace[data-cf-trace="1"][data-cf-surface="dark"][data-cf-contextual="1"] > .cf-word-gloss[data-cf-gloss="1"] {
+  border-color: rgba(56, 189, 248, 0.52);
+}
+
+/* Kindle Word Wise 词顶上标微注样式 (ruby-above) */
+.cf-word-trace[data-cf-trace="1"][data-cf-trace-style="ruby-above"] {
+  display: inline-flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  vertical-align: bottom;
+  line-height: 1.15;
+  margin: 0px 2px;
+  text-indent: 0px;
+}
+
+.cf-word-trace[data-cf-trace="1"][data-cf-trace-style="ruby-above"] > .cf-word-gloss[data-cf-gloss="1"] {
+  font-size: 10.5px;
+  line-height: 1.15;
+  padding: 0px 3px;
+  margin: 0px 0px 1px 0px;
+  border-radius: 3px;
+}

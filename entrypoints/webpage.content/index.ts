@@ -1,0 +1,2974 @@
+// ============================================================
+// ContextFlow AI 网页精翻 — 网页双语 DOM 注入引擎、零遮挡微胶囊、点词权威词典与划词精翻
+// 铁律：
+// 1. < 1ms 同步 sendResponse({ ok: true, state }) + return false，彻底根除 message port closed！
+// 2. window.__CONTEXTFLOW_WEB_MOUNTED__ 幂等重入守卫，支持未刷新旧标签页热注入零副作用！
+// 3. 100% 纯 DOM API 构造，零不安全 DOM 注入点，100% 通过严格 CSP require-trusted-types-for 'script'！
+// ============================================================
+
+import './style.css';
+import {
+  extractConciseWordGloss,
+  extractPageSemanticSkeleton,
+  extractSurroundingSentence,
+  extractWordAtOffset,
+  normalizeLookupWord,
+  reconstructTranslatedDom,
+  routeExpertHeuristic,
+  scanTranslatableBlocks,
+  serializeParagraphWithMasks,
+  unwrapOrphanInlineProseRuns,
+  wrapOrphanInlineProseRuns,
+  type TranslatableBlock,
+} from '../../src/core';
+import {
+  createDefaultSettings,
+  getActiveLlmProfile,
+  isDomainInList,
+  isLlmProfileConfigured,
+  isRtlLanguage,
+  normalizeHostname,
+  normalizeLanguageCode,
+} from '../../src/shared/constants';
+import {
+  isBackgroundToClientMessage,
+  sendRuntimeMessage,
+  type ContentCommandAck,
+} from '../../src/shared/messages';
+import type {
+  DictionaryEntry,
+  DictionaryTriggerMode,
+  SemanticDigest,
+  WebpageDisplayMode,
+  WebpageThemePreset,
+  WebpageTranslatePhase,
+  WebpageTranslateState,
+  WebRefineSettings,
+  WordTraceStyle,
+  WordbookContextSnapshot,
+  WordbookEntry,
+} from '../../src/shared/types';
+
+declare global {
+  interface Window {
+    __CONTEXTFLOW_WEB_MOUNTED__?: boolean;
+  }
+}
+
+const IGNORED_CLICK_ANCESTOR_SELECTOR =
+  'a[href], button, input, textarea, select, option, label, summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [contenteditable="true"], pre, code, kbd, samp, video, audio, img, svg, canvas, nav';
+
+interface CaretPointHit {
+  textNode: Text;
+  offset: number;
+}
+
+interface WordClickHitResult {
+  word: string;
+  rawWord: string;
+  wordRange: Range;
+  wordRect: DOMRect;
+  existingTraceEl?: HTMLElement | null;
+  sentence: string;
+  sentenceTranslation?: string;
+}
+
+function detectHostSurfaceFromTextColor(hostEl: Element | null): 'light' | 'dark' {
+  if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') {
+    return 'light';
+  }
+  let curr: Element | null = hostEl;
+  while (curr && curr.nodeType === 1) {
+    try {
+      const colorStr = window.getComputedStyle(curr).color || '';
+      const rgbMatch =
+        /rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*([0-9.]+))?\s*\)/i.exec(
+          colorStr,
+        );
+      if (rgbMatch) {
+        const alpha = rgbMatch[4] !== undefined ? Number.parseFloat(rgbMatch[4]) : 1;
+        if (alpha > 0.05) {
+          const r = Number.parseInt(rgbMatch[1], 10);
+          const g = Number.parseInt(rgbMatch[2], 10);
+          const b = Number.parseInt(rgbMatch[3], 10);
+          const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+          return luminance > 0.58 ? 'dark' : 'light';
+        }
+      }
+    } catch {
+      // ignore detached node computed style errors
+    }
+    curr = curr.parentElement;
+  }
+  return 'light';
+}
+
+function findPrimaryWordTextNodeInTrace(traceEl: Element): Text | null {
+  for (let i = 0; i < traceEl.childNodes.length; i++) {
+    const child = traceEl.childNodes[i];
+    if (child.nodeType === 3 && (child.nodeValue ?? '').length > 0) {
+      return child as Text;
+    }
+  }
+  for (let i = 0; i < traceEl.childNodes.length; i++) {
+    const child = traceEl.childNodes[i];
+    if (child.nodeType === 1 && !(child as Element).hasAttribute('data-cf-gloss')) {
+      const nested = findPrimaryWordTextNodeInTrace(child as Element);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+function applyOrUpdateWordTrace(params: {
+  word: string;
+  range: Range;
+  existingTrace?: HTMLElement | null;
+  gloss: string;
+  traceStyle: WordTraceStyle;
+  isContextual?: boolean;
+}): HTMLElement | null {
+  const trimmedGloss = params.gloss.trim();
+  if (!trimmedGloss) return params.existingTrace ?? null;
+
+  let targetTrace: HTMLElement | null =
+    params.existingTrace && params.existingTrace.isConnected ? params.existingTrace : null;
+
+  if (!targetTrace && params.range.startContainer.nodeType === 3) {
+    const parentTrace = (params.range.startContainer as Text).parentElement?.closest?.(
+      '[data-cf-trace="1"]',
+    ) as HTMLElement | null;
+    if (parentTrace && parentTrace.isConnected) {
+      targetTrace = parentTrace;
+    }
+  }
+
+  if (targetTrace) {
+    targetTrace.setAttribute('data-cf-word', params.word);
+    targetTrace.setAttribute('data-cf-trace-style', params.traceStyle);
+    targetTrace.setAttribute(
+      'data-cf-surface',
+      detectHostSurfaceFromTextColor(targetTrace.parentElement),
+    );
+    if (params.isContextual) {
+      targetTrace.setAttribute('data-cf-contextual', '1');
+    }
+
+    let glossEl = targetTrace.querySelector('[data-cf-gloss="1"]') as HTMLSpanElement | null;
+    if (!glossEl) {
+      glossEl = document.createElement('span');
+      glossEl.className = 'cf-word-gloss notranslate';
+      glossEl.setAttribute('data-cf-gloss', '1');
+      glossEl.setAttribute('data-testid', 'cf-word-gloss');
+      glossEl.setAttribute('translate', 'no');
+      targetTrace.appendChild(glossEl);
+    }
+    glossEl.textContent = trimmedGloss;
+
+    const wordTextNode = findPrimaryWordTextNodeInTrace(targetTrace);
+    if (wordTextNode) {
+      params.range.setStart(wordTextNode, 0);
+      params.range.setEnd(wordTextNode, wordTextNode.data.length);
+    }
+    return targetTrace;
+  }
+
+  if (
+    params.range.startContainer !== params.range.endContainer ||
+    params.range.startContainer.nodeType !== 3
+  ) {
+    return null;
+  }
+
+  const textNode = params.range.startContainer as Text;
+  if (!textNode.isConnected || !textNode.parentNode) return null;
+
+  const hostParentEl = textNode.parentElement;
+  if (
+    hostParentEl?.closest?.('[data-cf-injected="1"], [data-cf-host], [data-cf-gloss="1"]') ||
+    hostParentEl?.closest?.(IGNORED_CLICK_ANCESTOR_SELECTOR)
+  ) {
+    return null;
+  }
+
+  const startOffset = params.range.startOffset;
+  const endOffset = params.range.endOffset;
+  if (startOffset < 0 || endOffset > textNode.data.length || endOffset <= startOffset) {
+    return null;
+  }
+
+  const surface = detectHostSurfaceFromTextColor(hostParentEl);
+  const wordLen = endOffset - startOffset;
+  const wordTextNode = startOffset > 0 ? textNode.splitText(startOffset) : textNode;
+  if (wordTextNode.data.length > wordLen) {
+    wordTextNode.splitText(wordLen);
+  }
+
+  const traceEl = document.createElement('span');
+  traceEl.className = 'cf-word-trace';
+  traceEl.setAttribute('data-cf-trace', '1');
+  traceEl.setAttribute('data-testid', 'cf-word-trace');
+  traceEl.setAttribute('data-cf-word', params.word);
+  traceEl.setAttribute('data-cf-surface', surface);
+  traceEl.setAttribute('data-cf-trace-style', params.traceStyle);
+  if (params.isContextual) {
+    traceEl.setAttribute('data-cf-contextual', '1');
+  }
+
+  const glossEl = document.createElement('span');
+  glossEl.className = 'cf-word-gloss notranslate';
+  glossEl.setAttribute('data-cf-gloss', '1');
+  glossEl.setAttribute('data-testid', 'cf-word-gloss');
+  glossEl.setAttribute('translate', 'no');
+  glossEl.textContent = trimmedGloss;
+
+  wordTextNode.parentNode?.insertBefore(traceEl, wordTextNode);
+  traceEl.appendChild(wordTextNode);
+  traceEl.appendChild(glossEl);
+
+  params.range.setStart(wordTextNode, 0);
+  params.range.setEnd(wordTextNode, wordTextNode.data.length);
+  return traceEl;
+}
+
+function unwrapWordTrace(traceEl: Element | null, rangeToRestore?: Range | null): boolean {
+  if (!traceEl || !traceEl.parentNode) return false;
+  const parent = traceEl.parentNode;
+
+  let originalWord = '';
+  for (let i = 0; i < traceEl.childNodes.length; i++) {
+    const ch = traceEl.childNodes[i];
+    if (ch.nodeType === 3) {
+      originalWord += ch.nodeValue ?? '';
+    } else if (ch.nodeType === 1 && !(ch as Element).hasAttribute('data-cf-gloss')) {
+      originalWord += ch.textContent ?? '';
+    }
+  }
+
+  const restoredText = document.createTextNode(originalWord);
+  parent.replaceChild(restoredText, traceEl);
+
+  let firstRunText: Text = restoredText;
+  let prefixOffset = 0;
+  let prev = restoredText.previousSibling;
+  while (prev && prev.nodeType === 3) {
+    firstRunText = prev as Text;
+    prefixOffset += firstRunText.data.length;
+    prev = prev.previousSibling;
+  }
+
+  parent.normalize();
+
+  if (
+    rangeToRestore &&
+    firstRunText.isConnected &&
+    prefixOffset + originalWord.length <= firstRunText.data.length
+  ) {
+    rangeToRestore.setStart(firstRunText, prefixOffset);
+    rangeToRestore.setEnd(firstRunText, prefixOffset + originalWord.length);
+  }
+  return true;
+}
+
+function extractCleanBlockProseWithoutGloss(blockEl: Element): string {
+  const chunks: string[] = [];
+  const walk = (n: Node): void => {
+    if (n.nodeType === 3) {
+      chunks.push((n as Text).data);
+      return;
+    }
+    if (n.nodeType !== 1) return;
+    const el = n as Element;
+    if (
+      el.hasAttribute('data-cf-injected') ||
+      el.hasAttribute('data-cf-host') ||
+      el.hasAttribute('data-cf-gloss') ||
+      el.tagName === 'SCRIPT' ||
+      el.tagName === 'STYLE'
+    ) {
+      return;
+    }
+    for (let i = 0; i < el.childNodes.length; i++) {
+      walk(el.childNodes[i]);
+    }
+  };
+  walk(blockEl);
+  return chunks.join('').replace(/\s+/g, ' ').trim();
+}
+
+function escapeRegExp(raw: string): string {
+  return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function setNonDestructiveWordHighlight(range: Range | null): void {
+  try {
+    const g = globalThis as unknown as {
+      CSS?: { highlights?: Map<string, unknown> };
+      Highlight?: new (...ranges: Range[]) => unknown;
+    };
+    if (!g.CSS?.highlights) return;
+    if (!range || !g.Highlight) {
+      g.CSS.highlights.delete('cf-dict-word');
+      return;
+    }
+    g.CSS.highlights.set('cf-dict-word', new g.Highlight(range));
+  } catch {
+    // Environments without CSS Custom Highlight API safely skip highlight
+  }
+}
+
+function resolveCaretAtPoint(clientX: number, clientY: number): CaretPointHit | null {
+  const docAny = document as Document & {
+    caretPositionFromPoint?: (
+      x: number,
+      y: number,
+    ) => { offsetNode: Node | null; offset: number } | null;
+  };
+
+  let node: Node | null = null;
+  let offset = 0;
+
+  if (typeof docAny.caretPositionFromPoint === 'function') {
+    const pos = docAny.caretPositionFromPoint(clientX, clientY);
+    if (pos?.offsetNode) {
+      node = pos.offsetNode;
+      offset = pos.offset;
+    }
+  }
+
+  if (!node && typeof document.caretRangeFromPoint === 'function') {
+    const range = document.caretRangeFromPoint(clientX, clientY);
+    if (range?.startContainer) {
+      node = range.startContainer;
+      offset = range.startOffset;
+    }
+  }
+
+  if (!node) return null;
+
+  if (node.nodeType === 3) {
+    return { textNode: node as Text, offset };
+  }
+
+  if (node.nodeType === 1) {
+    const el = node as Element;
+    const direct = el.childNodes[offset];
+    if (direct && direct.nodeType === 3) {
+      return { textNode: direct as Text, offset: 0 };
+    }
+    const prev = offset > 0 ? el.childNodes[offset - 1] : null;
+    if (prev && prev.nodeType === 3) {
+      const txt = prev as Text;
+      return { textNode: txt, offset: txt.data.length };
+    }
+  }
+
+  return null;
+}
+
+function extractCleanSourceParagraphContext(
+  textNode: Text,
+  charIndexInNode: number,
+): { sentence: string; sentenceTranslation?: string; hasJapaneseKana: boolean } {
+  const hostBlock = textNode.parentElement?.closest(
+    'p, li, blockquote, h1, h2, h3, h4, h5, h6, dd, td, article, div',
+  );
+  if (!hostBlock) {
+    const fallbackText = textNode.data || '';
+    return {
+      sentence: extractSurroundingSentence(fallbackText, charIndexInNode),
+      hasJapaneseKana: /[\u3040-\u30ff]/.test(fallbackText),
+    };
+  }
+
+  let sentenceTranslation: string | undefined;
+  const directTrans =
+    hostBlock.querySelector(':scope > font.cf-web-trans[data-cf-injected="1"]') ??
+    hostBlock.querySelector('font.cf-web-trans[data-cf-injected="1"]');
+  if (directTrans) {
+    const trText = (directTrans.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (trText) {
+      sentenceTranslation = trText.slice(0, 360);
+    }
+  }
+
+  // 遍历宿主段落的所有原始文本节点（排除已注入译文与扩展 UI 节点），拼接纯净原文并定位准确字符偏移
+  const chunks: string[] = [];
+  let totalLen = 0;
+  let globalOffset = -1;
+
+  const walk = (n: Node): void => {
+    if (n.nodeType === 3) {
+      const t = n as Text;
+      if (t === textNode) {
+        globalOffset = totalLen + charIndexInNode;
+      }
+      chunks.push(t.data);
+      totalLen += t.data.length;
+      return;
+    }
+    if (n.nodeType !== 1) return;
+    const el = n as Element;
+    if (
+      el.hasAttribute('data-cf-injected') ||
+      el.hasAttribute('data-cf-host') ||
+      el.hasAttribute('data-cf-gloss') ||
+      el.tagName === 'SCRIPT' ||
+      el.tagName === 'STYLE'
+    ) {
+      return;
+    }
+    for (let i = 0; i < el.childNodes.length; i++) {
+      walk(el.childNodes[i]);
+    }
+  };
+
+  walk(hostBlock);
+  const fullSourceText = chunks.join('');
+  const effectiveOffset = globalOffset >= 0 ? globalOffset : 0;
+
+  return {
+    sentence: extractSurroundingSentence(fullSourceText, effectiveOffset),
+    ...(sentenceTranslation ? { sentenceTranslation } : {}),
+    hasJapaneseKana: /[\u3040-\u30ff]/.test(fullSourceText),
+  };
+}
+
+function appendBoldHighlightedExample(
+  container: HTMLElement,
+  sourceText: string,
+  candidates: readonly string[],
+): void {
+  const uniqueTokens = Array.from(
+    new Set(
+      candidates
+        .map((w) => w.trim())
+        .filter((w) => w.length >= 2)
+        .sort((a, b) => b.length - a.length),
+    ),
+  );
+
+  if (uniqueTokens.length === 0) {
+    container.appendChild(document.createTextNode(sourceText));
+    return;
+  }
+
+  const pattern = uniqueTokens.map((t) => escapeRegExp(t)).join('|');
+  const isLatin = /^[A-Za-z\u00C0-\u024F'-]+$/.test(uniqueTokens[0]);
+  const regex = isLatin
+    ? new RegExp(`\\b(${pattern}[a-z]{0,4})\\b`, 'gi')
+    : new RegExp(`(${pattern})`, 'gi');
+
+  let lastIdx = 0;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(sourceText)) !== null) {
+    if (match.index > lastIdx) {
+      container.appendChild(document.createTextNode(sourceText.slice(lastIdx, match.index)));
+    }
+    const strong = document.createElement('strong');
+    strong.textContent = match[0];
+    container.appendChild(strong);
+    lastIdx = match.index + match[0].length;
+    if (match[0].length === 0) {
+      regex.lastIndex += 1;
+    }
+  }
+
+  if (lastIdx < sourceText.length) {
+    container.appendChild(document.createTextNode(sourceText.slice(lastIdx)));
+  }
+}
+
+export function mountContextFlowWebpageEngine(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (window.__CONTEXTFLOW_WEB_MOUNTED__) {
+    return;
+  }
+  window.__CONTEXTFLOW_WEB_MOUNTED__ = true;
+
+  let settings: WebRefineSettings = createDefaultSettings();
+  let runEpoch = 0;
+  let activeAbortController: AbortController | null = null;
+  let mutationObserver: MutationObserver | null = null;
+  let mutationTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const translatedElements = new Set<HTMLElement>();
+  const memoryBlockTranslations = new Map<string, string>();
+
+  const initialRoute = routeExpertHeuristic({
+    url: window.location.href,
+    title: document.title,
+    configuredExpertId: settings.refine.expertId,
+    customExperts: settings.refine.customExperts,
+  });
+
+  const state: WebpageTranslateState = {
+    url: window.location.href,
+    hostname: window.location.hostname,
+    active: false,
+    phase: 'idle',
+    translatedBlocks: 0,
+    totalBlocks: 0,
+    cachedBlocks: 0,
+    resolvedExpertId: initialRoute.expertId,
+    resolvedExpertBadge: initialRoute.badge,
+    termCount: 0,
+    displayMode: settings.display.mode,
+    theme: settings.display.theme,
+    updatedAt: Date.now(),
+  };
+
+  // UI 宿主根节点（全部标记 data-cf-host="1" + translate="no" 防止被扫描器采集）
+  let uiHost: HTMLDivElement | null = null;
+  let statusPillEl: HTMLDivElement | null = null;
+  let pillExpertEl: HTMLSpanElement | null = null;
+  let pillStatusEl: HTMLSpanElement | null = null;
+  let pillModeBtn: HTMLButtonElement | null = null;
+  let pillRestoreBtn: HTMLButtonElement | null = null;
+  let pillAutoHideTimer: ReturnType<typeof setTimeout> | null = null;
+  let pillPeekHideTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastRenderedPhase: WebpageTranslatePhase = 'idle';
+
+  let floatDockEl: HTMLDivElement | null = null;
+  let floatBallEl: HTMLButtonElement | null = null;
+  let selectionTriggerEl: HTMLButtonElement | null = null;
+  let selectionPopoverEl: HTMLDivElement | null = null;
+
+  // 点词权威词典悬浮卡与页内留痕同步状态
+  let dictCardEl: HTMLDivElement | null = null;
+  let dictOpenWbBtnEl: HTMLButtonElement | null = null;
+  let dictTraceBtnEl: HTMLButtonElement | null = null;
+  let activeCardTraceRef: { el: HTMLElement | null; range: Range | null } | null = null;
+  let dictLookupSeq = 0;
+  let activeAudioEl: HTMLAudioElement | null = null;
+  let latestWordbookTotal = 0;
+
+  function unwrapAllWordTraces(
+    activeRef?: { el: HTMLElement | null; range: Range | null } | null,
+  ): void {
+    if (activeRef?.el && activeRef.el.isConnected) {
+      unwrapWordTrace(activeRef.el, activeRef.range);
+      activeRef.el = null;
+    }
+    const allTraces = document.querySelectorAll('[data-cf-trace="1"]');
+    for (let i = 0; i < allTraces.length; i++) {
+      unwrapWordTrace(allTraces[i]);
+    }
+  }
+
+  function syncAllWordTraceStyles(nextStyle: WordTraceStyle): void {
+    const allTraces = document.querySelectorAll('[data-cf-trace="1"]');
+    for (let i = 0; i < allTraces.length; i++) {
+      allTraces[i].setAttribute('data-cf-trace-style', nextStyle);
+    }
+  }
+
+  async function runAutoTraceWordbookOnPage(): Promise<void> {
+    if (
+      !settings.dictionary.enabled ||
+      !settings.dictionary.wordTrace ||
+      !settings.dictionary.autoTraceWordbook
+    ) {
+      return;
+    }
+    const res = await sendRuntimeMessage({ type: 'WORDBOOK_LIST' });
+    if (
+      !res.ok ||
+      !settings.dictionary.enabled ||
+      !settings.dictionary.wordTrace ||
+      !settings.dictionary.autoTraceWordbook
+    ) {
+      return;
+    }
+
+    const learningEntries = (res.data.entries ?? []).filter((e) => e.status === 'learning');
+    if (learningEntries.length === 0) return;
+
+    const glossMap = new Map<
+      string,
+      { canonicalWord: string; gloss: string; isContextual: boolean }
+    >();
+    for (const item of learningEntries) {
+      const gloss = extractConciseWordGloss(item);
+      if (!gloss) continue;
+      const norm = normalizeLookupWord(item.word);
+      const isContextual = Boolean(item.contextualGloss || item.contextualMeaning);
+      if (norm) {
+        glossMap.set(norm, { canonicalWord: norm, gloss, isContextual });
+      }
+      if (item.rawQueriedWord) {
+        const rawNorm = normalizeLookupWord(item.rawQueriedWord);
+        if (rawNorm && !glossMap.has(rawNorm)) {
+          glossMap.set(rawNorm, {
+            canonicalWord: norm || rawNorm,
+            gloss,
+            isContextual,
+          });
+        }
+      }
+    }
+    if (glossMap.size === 0) return;
+
+    const blocks = scanTranslatableBlocks(document, {
+      targetLang: settings.translation.targetLang,
+    });
+    let totalAnnotated = 0;
+    const MAX_AUTO_TRACES_PER_PAGE = 64;
+    const MAX_AUTO_TRACES_PER_BLOCK = 2;
+
+    for (const block of blocks) {
+      if (totalAnnotated >= MAX_AUTO_TRACES_PER_PAGE) break;
+      const blockEl = block.element;
+      if (!blockEl || !blockEl.isConnected) continue;
+
+      const existingWordsInBlock = new Set<string>();
+      const existingTraces = blockEl.querySelectorAll('[data-cf-trace="1"]');
+      let blockTraceCount = existingTraces.length;
+      for (let i = 0; i < existingTraces.length; i++) {
+        const w = existingTraces[i].getAttribute('data-cf-word');
+        if (w) existingWordsInBlock.add(w.toLowerCase());
+      }
+      if (blockTraceCount >= MAX_AUTO_TRACES_PER_BLOCK) continue;
+
+      const textNodes: Text[] = [];
+      const collectText = (n: Node): void => {
+        if (n.nodeType === 3) {
+          const t = n as Text;
+          if (t.data && t.data.trim().length >= 2) {
+            textNodes.push(t);
+          }
+          return;
+        }
+        if (n.nodeType !== 1) return;
+        const el = n as Element;
+        if (
+          el.hasAttribute('data-cf-injected') ||
+          el.hasAttribute('data-cf-host') ||
+          el.hasAttribute('data-cf-trace') ||
+          el.hasAttribute('data-cf-gloss') ||
+          el.matches?.(IGNORED_CLICK_ANCESTOR_SELECTOR)
+        ) {
+          return;
+        }
+        for (let i = 0; i < el.childNodes.length; i++) {
+          collectText(el.childNodes[i]);
+        }
+      };
+      collectText(blockEl);
+
+      for (const initialTextNode of textNodes) {
+        if (
+          blockTraceCount >= MAX_AUTO_TRACES_PER_BLOCK ||
+          totalAnnotated >= MAX_AUTO_TRACES_PER_PAGE
+        ) {
+          break;
+        }
+        let workingNode: Text | null = initialTextNode;
+        while (
+          workingNode &&
+          workingNode.isConnected &&
+          blockTraceCount < MAX_AUTO_TRACES_PER_BLOCK &&
+          totalAnnotated < MAX_AUTO_TRACES_PER_PAGE
+        ) {
+          const content = workingNode.data;
+          const tokenRe =
+            /[A-Za-z\u00C0-\u024F\u0400-\u04FF\u30A0-\u30FF][A-Za-z\u00C0-\u024F\u0400-\u04FF\u30A0-\u30FF\u30FC'-]{1,47}/g;
+          let matchedHit: {
+            start: number;
+            end: number;
+            info: { canonicalWord: string; gloss: string; isContextual: boolean };
+          } | null = null;
+          let m: RegExpExecArray | null;
+          while ((m = tokenRe.exec(content)) !== null) {
+            const normToken = normalizeLookupWord(m[0]);
+            if (!normToken || existingWordsInBlock.has(normToken)) continue;
+            const hitInfo = glossMap.get(normToken);
+            if (hitInfo && !existingWordsInBlock.has(hitInfo.canonicalWord)) {
+              matchedHit = {
+                start: m.index,
+                end: m.index + m[0].length,
+                info: hitInfo,
+              };
+              break;
+            }
+          }
+          if (!matchedHit) break;
+
+          const r = document.createRange();
+          r.setStart(workingNode, matchedHit.start);
+          r.setEnd(workingNode, matchedHit.end);
+          const created = applyOrUpdateWordTrace({
+            word: matchedHit.info.canonicalWord,
+            range: r,
+            gloss: matchedHit.info.gloss,
+            traceStyle: settings.dictionary.traceStyle,
+            isContextual: matchedHit.info.isContextual,
+          });
+          if (!created) break;
+
+          existingWordsInBlock.add(matchedHit.info.canonicalWord);
+          blockTraceCount += 1;
+          totalAnnotated += 1;
+
+          const nextSib = created.nextSibling;
+          workingNode = nextSib && nextSib.nodeType === 3 ? (nextSib as Text) : null;
+        }
+      }
+    }
+  }
+
+  // 指针按压轨迹，用于区分精确单击与拖拽选词
+  let lastPointerDownX = 0;
+  let lastPointerDownY = 0;
+  let lastPointerDownAt = 0;
+
+  function ensureUiHost(): HTMLDivElement {
+    if (uiHost && uiHost.isConnected) return uiHost;
+    uiHost = document.createElement('div');
+    uiHost.setAttribute('data-cf-host', '1');
+    uiHost.setAttribute('data-contextflow-web', '1');
+    uiHost.setAttribute('translate', 'no');
+    uiHost.className = 'notranslate';
+    (document.body ?? document.documentElement).appendChild(uiHost);
+    return uiHost;
+  }
+
+  function getStateSnapshot(): WebpageTranslateState {
+    return {
+      ...state,
+      url: window.location.href,
+      hostname: window.location.hostname,
+      updatedAt: Date.now(),
+    };
+  }
+
+  function reportStateToBackground(): void {
+    void sendRuntimeMessage({
+      type: 'TAB_STATE_REPORT',
+      state: getStateSnapshot(),
+    });
+  }
+
+  function applyDocumentThemeAttributes(): void {
+    const root = document.documentElement;
+    if (!root) return;
+    if (state.active) {
+      root.setAttribute('data-cf-mode', state.displayMode);
+      root.setAttribute('data-cf-theme', state.theme ?? settings.display.theme);
+    } else {
+      root.removeAttribute('data-cf-mode');
+      root.removeAttribute('data-cf-theme');
+    }
+    root.style.setProperty(
+      '--cf-font-scale',
+      String((settings.display.fontScalePercent || 100) / 100),
+    );
+  }
+
+  function clearStatusPillTimers(): void {
+    if (pillAutoHideTimer !== null) {
+      clearTimeout(pillAutoHideTimer);
+      pillAutoHideTimer = null;
+    }
+    if (pillPeekHideTimer !== null) {
+      clearTimeout(pillPeekHideTimer);
+      pillPeekHideTimer = null;
+    }
+  }
+
+  function scheduleStatusPillAutoCollapse(delayMs = 2000): void {
+    if (pillAutoHideTimer !== null) {
+      clearTimeout(pillAutoHideTimer);
+    }
+    pillAutoHideTimer = setTimeout(() => {
+      pillAutoHideTimer = null;
+      if (statusPillEl && state.phase === 'ready') {
+        statusPillEl.setAttribute('data-collapsed', '1');
+      }
+    }, delayMs);
+  }
+
+  function renderStatusPill(): void {
+    if (!state.active && state.phase !== 'error') {
+      clearStatusPillTimers();
+      lastRenderedPhase = 'idle';
+      if (statusPillEl) {
+        statusPillEl.remove();
+        statusPillEl = null;
+      }
+      return;
+    }
+
+    const host = ensureUiHost();
+    if (!statusPillEl || !statusPillEl.isConnected) {
+      statusPillEl = document.createElement('div');
+      statusPillEl.className = 'cf-web-status-pill notranslate';
+      statusPillEl.setAttribute('data-cf-host', '1');
+      statusPillEl.setAttribute('data-testid', 'cf-web-status-pill');
+
+      const dot = document.createElement('span');
+      dot.className = 'cf-web-pill-dot';
+
+      pillExpertEl = document.createElement('span');
+      pillExpertEl.className = 'cf-web-pill-expert';
+      pillExpertEl.setAttribute('data-testid', 'cf-web-pill-expert');
+
+      pillStatusEl = document.createElement('span');
+      pillStatusEl.className = 'cf-web-pill-status';
+      pillStatusEl.setAttribute('data-testid', 'cf-web-pill-status');
+
+      pillModeBtn = document.createElement('button');
+      pillModeBtn.type = 'button';
+      pillModeBtn.className = 'cf-web-pill-btn';
+      pillModeBtn.setAttribute('data-testid', 'cf-web-pill-mode');
+      pillModeBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        state.displayMode = state.displayMode === 'bilingual' ? 'translation-only' : 'bilingual';
+        settings.display.mode = state.displayMode;
+        applyDocumentThemeAttributes();
+        renderStatusPill();
+        reportStateToBackground();
+        void sendRuntimeMessage({
+          type: 'UPDATE_SETTINGS',
+          patch: { display: { mode: state.displayMode } },
+        });
+      });
+
+      pillRestoreBtn = document.createElement('button');
+      pillRestoreBtn.type = 'button';
+      pillRestoreBtn.className = 'cf-web-pill-btn cf-web-pill-btn-restore';
+      pillRestoreBtn.setAttribute('data-testid', 'cf-web-pill-restore');
+      pillRestoreBtn.setAttribute('title', '还原网页原文 (Alt+A)');
+      pillRestoreBtn.textContent = '还原';
+      pillRestoreBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        restoreOriginalDom();
+        reportStateToBackground();
+      });
+
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'cf-web-pill-close';
+      closeBtn.setAttribute('data-testid', 'cf-web-pill-close');
+      closeBtn.setAttribute('title', '收起状态气泡（保持当前翻译）');
+      closeBtn.textContent = '×';
+      closeBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (pillAutoHideTimer !== null) {
+          clearTimeout(pillAutoHideTimer);
+          pillAutoHideTimer = null;
+        }
+        statusPillEl?.removeAttribute('data-peek');
+        statusPillEl?.setAttribute('data-collapsed', '1');
+      });
+
+      statusPillEl.addEventListener('mouseenter', () => {
+        if (pillPeekHideTimer !== null) {
+          clearTimeout(pillPeekHideTimer);
+          pillPeekHideTimer = null;
+        }
+        if (pillAutoHideTimer !== null) {
+          clearTimeout(pillAutoHideTimer);
+          pillAutoHideTimer = null;
+        }
+        statusPillEl?.setAttribute('data-peek', '1');
+      });
+
+      statusPillEl.addEventListener('mouseleave', () => {
+        if (pillPeekHideTimer !== null) clearTimeout(pillPeekHideTimer);
+        pillPeekHideTimer = setTimeout(() => {
+          pillPeekHideTimer = null;
+          statusPillEl?.removeAttribute('data-peek');
+          if (state.phase === 'ready' && settings.display.statusToastMode !== 'minimal') {
+            scheduleStatusPillAutoCollapse(900);
+          }
+        }, 450);
+      });
+
+      statusPillEl.appendChild(dot);
+      statusPillEl.appendChild(pillExpertEl);
+      statusPillEl.appendChild(pillStatusEl);
+      statusPillEl.appendChild(pillModeBtn);
+      statusPillEl.appendChild(pillRestoreBtn);
+      statusPillEl.appendChild(closeBtn);
+      host.appendChild(statusPillEl);
+    }
+
+    const prevPhase = lastRenderedPhase;
+    lastRenderedPhase = state.phase;
+
+    statusPillEl.setAttribute('data-phase', state.phase);
+    if (pillExpertEl) {
+      const badge = state.resolvedExpertBadge || '通用';
+      pillExpertEl.textContent = settings.refine.enabled
+        ? `AI 精翻 · ${badge}`
+        : `标准译 · ${badge}`;
+    }
+    if (pillStatusEl) {
+      if (state.phase === 'error') {
+        pillStatusEl.textContent = state.error || '翻译服务暂时不可用，请检查 API Key 配置。';
+      } else if (state.phase === 'analyzing') {
+        pillStatusEl.textContent = settings.refine.enabled
+          ? '正在理解全文语境...'
+          : '正在扫描网页段落...';
+      } else if (state.phase === 'translating') {
+        pillStatusEl.textContent = `已精翻 ${state.translatedBlocks}/${Math.max(state.totalBlocks, state.translatedBlocks)} 段`;
+      } else if (state.phase === 'ready') {
+        const termSuffix =
+          state.termCount && state.termCount > 0 ? ` · 锁词 ${state.termCount}` : '';
+        pillStatusEl.textContent = `双语就绪 (${state.translatedBlocks} 段${termSuffix})`;
+      } else {
+        pillStatusEl.textContent = '待命';
+      }
+    }
+    if (pillModeBtn) {
+      pillModeBtn.style.display = state.phase === 'error' ? 'none' : 'inline-flex';
+      pillModeBtn.textContent = state.displayMode === 'bilingual' ? '双语' : '仅译文';
+    }
+    if (pillRestoreBtn) {
+      pillRestoreBtn.style.display = state.phase === 'error' ? 'none' : 'inline-flex';
+    }
+
+    // 零视野遮挡自动淡出控制
+    if (state.phase === 'error') {
+      if (pillAutoHideTimer !== null) {
+        clearTimeout(pillAutoHideTimer);
+        pillAutoHideTimer = null;
+      }
+      statusPillEl.removeAttribute('data-collapsed');
+    } else if (settings.display.statusToastMode === 'minimal') {
+      if (pillAutoHideTimer !== null) {
+        clearTimeout(pillAutoHideTimer);
+        pillAutoHideTimer = null;
+      }
+      statusPillEl.setAttribute('data-collapsed', '1');
+    } else if (state.phase === 'analyzing' || state.phase === 'translating') {
+      if (pillAutoHideTimer !== null) {
+        clearTimeout(pillAutoHideTimer);
+        pillAutoHideTimer = null;
+      }
+      if (prevPhase === 'idle' || prevPhase === 'ready' || prevPhase === 'error') {
+        statusPillEl.removeAttribute('data-collapsed');
+      }
+    } else if (state.phase === 'ready') {
+      if (prevPhase !== 'ready') {
+        statusPillEl.removeAttribute('data-collapsed');
+        scheduleStatusPillAutoCollapse(2000);
+      } else if (
+        !statusPillEl.hasAttribute('data-collapsed') &&
+        pillAutoHideTimer === null
+      ) {
+        scheduleStatusPillAutoCollapse(2000);
+      }
+    }
+  }
+
+  function isDocumentFullscreen(): boolean {
+    const docAny = document as Document & { webkitFullscreenElement?: Element | null };
+    return Boolean(document.fullscreenElement || docAny.webkitFullscreenElement);
+  }
+
+  function hideFloatingBallGlobally(): void {
+    settings.display.floatingBall = false;
+    if (floatDockEl) {
+      floatDockEl.remove();
+      floatDockEl = null;
+    }
+    floatBallEl = null;
+    void sendRuntimeMessage({
+      type: 'UPDATE_SETTINGS',
+      patch: { display: { floatingBall: false } },
+    });
+  }
+
+  function renderFloatingBall(): void {
+    if (!settings.display.floatingBall) {
+      if (floatDockEl) {
+        floatDockEl.remove();
+        floatDockEl = null;
+      }
+      if (floatBallEl) {
+        floatBallEl.remove();
+        floatBallEl = null;
+      }
+      return;
+    }
+
+    const host = ensureUiHost();
+    if (!floatDockEl || !floatDockEl.isConnected || !floatBallEl || !floatBallEl.isConnected) {
+      if (floatDockEl) floatDockEl.remove();
+
+      floatDockEl = document.createElement('div');
+      floatDockEl.className = 'cf-web-float-dock notranslate';
+      floatDockEl.setAttribute('data-cf-host', '1');
+      floatDockEl.setAttribute('data-testid', 'cf-web-float-dock');
+
+      floatBallEl = document.createElement('button');
+      floatBallEl.type = 'button';
+      floatBallEl.className = 'cf-web-float-ball notranslate';
+      floatBallEl.setAttribute('data-cf-host', '1');
+      floatBallEl.setAttribute('data-testid', 'cf-web-float-ball');
+      floatBallEl.setAttribute('title', '翻译或还原当前网页 (Alt+A)');
+      floatBallEl.textContent = '译';
+
+      const hideBtn = document.createElement('button');
+      hideBtn.type = 'button';
+      hideBtn.className = 'cf-web-float-hide notranslate';
+      hideBtn.setAttribute('data-cf-host', '1');
+      hideBtn.setAttribute('data-testid', 'cf-web-float-hide');
+      hideBtn.setAttribute('title', '隐藏悬浮球（可在扩展弹窗底部重新开启）');
+      hideBtn.setAttribute('aria-label', '隐藏悬浮球');
+      hideBtn.textContent = '×';
+      hideBtn.addEventListener('pointerdown', (ev) => {
+        ev.stopPropagation();
+      });
+      hideBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        hideFloatingBallGlobally();
+      });
+
+      let dragging = false;
+      let moved = false;
+      let startX = 0;
+      let startY = 0;
+      let startTop = 0;
+
+      const handleFloatMouseEnter = () => {
+        if (pillPeekHideTimer !== null) {
+          clearTimeout(pillPeekHideTimer);
+          pillPeekHideTimer = null;
+        }
+        if (state.active && statusPillEl) {
+          statusPillEl.setAttribute('data-peek', '1');
+        }
+      };
+
+      const handleFloatMouseLeave = () => {
+        if (pillPeekHideTimer !== null) clearTimeout(pillPeekHideTimer);
+        pillPeekHideTimer = setTimeout(() => {
+          pillPeekHideTimer = null;
+          statusPillEl?.removeAttribute('data-peek');
+        }, 600);
+      };
+
+      floatDockEl.addEventListener('mouseenter', handleFloatMouseEnter);
+      floatDockEl.addEventListener('mouseleave', handleFloatMouseLeave);
+      floatBallEl.addEventListener('mouseenter', handleFloatMouseEnter);
+      floatBallEl.addEventListener('mouseleave', handleFloatMouseLeave);
+
+      floatBallEl.addEventListener('pointerdown', (e) => {
+        if (!floatDockEl || !floatBallEl || e.button !== 0) return;
+        dragging = true;
+        moved = false;
+        startX = e.clientX;
+        startY = e.clientY;
+        startTop = floatDockEl.getBoundingClientRect().top;
+        floatDockEl.setAttribute('data-dragging', '1');
+        try {
+          floatBallEl.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore synthetic pointer events in headless tests
+        }
+      });
+
+      floatBallEl.addEventListener('pointermove', (e) => {
+        if (!dragging || !floatDockEl) return;
+        const dy = e.clientY - startY;
+        const dx = e.clientX - startX;
+        if (Math.abs(dy) > 5 || Math.abs(dx) > 8) {
+          moved = true;
+        }
+        if (Math.abs(dy) > 5) {
+          const clampedTop = Math.max(48, Math.min(window.innerHeight - 64, startTop + dy));
+          floatDockEl.style.top = `${clampedTop}px`;
+        }
+      });
+
+      floatBallEl.addEventListener('pointerup', (e) => {
+        if (!dragging) return;
+        dragging = false;
+        floatDockEl?.removeAttribute('data-dragging');
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        try {
+          floatBallEl?.releasePointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+        // 向右拖拽推入屏幕边缘同样可快捷隐藏
+        if (dx > 20 && Math.abs(dy) < 28) {
+          moved = false;
+          hideFloatingBallGlobally();
+        }
+      });
+
+      floatBallEl.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (moved) {
+          moved = false;
+          return;
+        }
+        handleUserToggleTrigger();
+      });
+
+      floatDockEl.appendChild(floatBallEl);
+      floatDockEl.appendChild(hideBtn);
+      host.appendChild(floatDockEl);
+    }
+
+    if (isDocumentFullscreen()) {
+      floatDockEl.setAttribute('data-fullscreen-hidden', '1');
+    } else {
+      floatDockEl.removeAttribute('data-fullscreen-hidden');
+    }
+    floatBallEl.setAttribute('data-active', state.active ? '1' : '0');
+  }
+
+  function dismissSelectionUi(): void {
+    if (selectionTriggerEl) {
+      selectionTriggerEl.remove();
+      selectionTriggerEl = null;
+    }
+    if (selectionPopoverEl) {
+      selectionPopoverEl.remove();
+      selectionPopoverEl = null;
+    }
+  }
+
+  function stopActiveDictionaryAudio(): void {
+    if (activeAudioEl) {
+      try {
+        activeAudioEl.pause();
+      } catch {
+        // ignore
+      }
+      activeAudioEl = null;
+    }
+    try {
+      window.speechSynthesis?.cancel?.();
+    } catch {
+      // ignore
+    }
+  }
+
+  function dismissDictionaryCard(): void {
+    dictLookupSeq += 1;
+    stopActiveDictionaryAudio();
+    setNonDestructiveWordHighlight(null);
+    dictOpenWbBtnEl = null;
+    dictTraceBtnEl = null;
+    activeCardTraceRef = null;
+    if (dictCardEl) {
+      dictCardEl.remove();
+      dictCardEl = null;
+    }
+  }
+
+  function injectBlockTranslation(block: TranslatableBlock, translatedMaskedText: string): void {
+    const el = block.element;
+    if (!el || !el.isConnected) return;
+
+    // 移除同一段落可能存在的旧译文块，避免重复追加
+    const existing = el.querySelectorAll('font.cf-web-trans[data-cf-injected="1"]');
+    for (let i = 0; i < existing.length; i++) {
+      existing[i].remove();
+    }
+
+    const serialized = serializeParagraphWithMasks(el);
+    const fragment = reconstructTranslatedDom(document, translatedMaskedText, serialized.registry, {
+      recoverDroppedVoids: true,
+    });
+
+    const transEl = document.createElement('font');
+    transEl.className = 'notranslate cf-web-trans';
+    transEl.setAttribute('translate', 'no');
+    transEl.setAttribute('data-cf-injected', '1');
+    transEl.setAttribute('data-testid', 'cf-web-trans-block');
+    transEl.setAttribute('dir', 'auto');
+    if (isRtlLanguage(settings.translation.targetLang)) {
+      transEl.setAttribute('data-cf-rtl', '1');
+    }
+
+    // 记录宿主段落原本的计算字号、行高与文字颜色，使“仅看译文”模式下标题与正文字号 100% 原汁原味
+    if (typeof window.getComputedStyle === 'function') {
+      try {
+        const cs = window.getComputedStyle(el);
+        if (cs.fontSize && cs.fontSize !== '0px') {
+          transEl.style.setProperty('--cf-host-fs', cs.fontSize);
+        }
+        if (cs.lineHeight && cs.lineHeight !== '0px') {
+          transEl.style.setProperty('--cf-host-lh', cs.lineHeight);
+        }
+        if (cs.color && cs.color !== 'rgba(0, 0, 0, 0)') {
+          transEl.style.setProperty('--cf-host-color', cs.color);
+        }
+      } catch {
+        // ignore detached style query
+      }
+    }
+
+    transEl.appendChild(fragment);
+    el.setAttribute('data-cf-translated', '1');
+    el.setAttribute('data-cf-block-id', block.id);
+    el.appendChild(transEl);
+    translatedElements.add(el);
+  }
+
+  function stopMutationWatcher(): void {
+    if (mutationTimer !== null) {
+      clearTimeout(mutationTimer);
+      mutationTimer = null;
+    }
+    if (mutationObserver) {
+      mutationObserver.disconnect();
+      mutationObserver = null;
+    }
+  }
+
+  function restoreOriginalDom(): void {
+    runEpoch += 1;
+    if (activeAbortController) {
+      activeAbortController.abort();
+      activeAbortController = null;
+    }
+    stopMutationWatcher();
+
+    const injectedNodes = document.querySelectorAll('[data-cf-injected="1"]');
+    for (let i = 0; i < injectedNodes.length; i++) {
+      injectedNodes[i].remove();
+    }
+
+    const markedBlocks = document.querySelectorAll('[data-cf-translated]');
+    for (let i = 0; i < markedBlocks.length; i++) {
+      markedBlocks[i].removeAttribute('data-cf-translated');
+      markedBlocks[i].removeAttribute('data-cf-block-id');
+    }
+    unwrapOrphanInlineProseRuns(document);
+    translatedElements.clear();
+
+    state.active = false;
+    state.phase = 'idle';
+    state.error = undefined;
+    state.errorCode = undefined;
+    state.translatedBlocks = 0;
+    state.totalBlocks = 0;
+    state.cachedBlocks = 0;
+
+    applyDocumentThemeAttributes();
+    renderStatusPill();
+    renderFloatingBall();
+  }
+
+  function prioritizeViewportBlocks(blocks: TranslatableBlock[]): TranslatableBlock[] {
+    const vh = window.innerHeight || 800;
+    const inView: TranslatableBlock[] = [];
+    const rest: TranslatableBlock[] = [];
+
+    for (const block of blocks) {
+      try {
+        const rect = block.element.getBoundingClientRect();
+        if (rect.bottom >= -120 && rect.top <= vh + 520) {
+          inView.push(block);
+        } else {
+          rest.push(block);
+        }
+      } catch {
+        inView.push(block);
+      }
+    }
+    return [...inView, ...rest];
+  }
+
+  async function translateBlockQueue(
+    blocksToProcess: TranslatableBlock[],
+    epoch: number,
+    digest: SemanticDigest | undefined,
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (blocksToProcess.length === 0 || epoch !== runEpoch || signal.aborted) return;
+
+    const prepared: Array<{
+      block: TranslatableBlock;
+      maskedText: string;
+      memKey: string;
+    }> = [];
+
+    const targetLang = settings.translation.targetLang;
+    for (const block of blocksToProcess) {
+      if (block.element.hasAttribute('data-cf-translated')) continue;
+      const serialized = serializeParagraphWithMasks(block.element);
+      if (!serialized.maskedText.trim()) continue;
+      const memKey = `${targetLang}|${state.resolvedExpertId || 'auto'}|${serialized.maskedText}`;
+      const memHit = settings.cache.enabled ? memoryBlockTranslations.get(memKey) : undefined;
+      if (memHit) {
+        injectBlockTranslation(block, memHit);
+        state.translatedBlocks += 1;
+        state.cachedBlocks = (state.cachedBlocks ?? 0) + 1;
+      } else {
+        prepared.push({
+          block,
+          maskedText: serialized.maskedText,
+          memKey,
+        });
+      }
+    }
+
+    renderStatusPill();
+    if (prepared.length === 0) return;
+
+    const batchSize = Math.max(2, Math.min(16, settings.translation.batchSize || 8));
+    const concurrency = Math.max(1, Math.min(6, settings.translation.concurrency || 3));
+
+    const batches: Array<typeof prepared> = [];
+    for (let i = 0; i < prepared.length; i += batchSize) {
+      batches.push(prepared.slice(i, i + batchSize));
+    }
+
+    const completedContext: Array<{ source: string; translation: string }> = [];
+    let nextBatchIdx = 0;
+
+    const worker = async (): Promise<void> => {
+      while (nextBatchIdx < batches.length) {
+        if (epoch !== runEpoch || signal.aborted) return;
+        const currentIdx = nextBatchIdx++;
+        const batch = batches[currentIdx];
+        if (!batch || batch.length === 0) continue;
+
+        const nextBatch = batches[currentIdx + 1];
+        const lookahead = nextBatch ? nextBatch.slice(0, 2).map((b) => b.block.plainText) : [];
+        const preceding = completedContext.slice(-3);
+
+        const res = await sendRuntimeMessage({
+          type: 'WEBPAGE_TRANSLATE_BATCH',
+          url: window.location.href,
+          title: document.title,
+          sourceLang: settings.translation.sourceLang,
+          targetLang: settings.translation.targetLang,
+          digest,
+          precedingContext: preceding,
+          items: batch.map((item) => ({ id: item.block.id, text: item.maskedText })),
+          lookaheadContext: lookahead,
+        });
+
+        if (epoch !== runEpoch || signal.aborted) return;
+
+        if (!res.ok) {
+          throw new Error(res.error.message);
+        }
+
+        if (res.data.resolvedExpertId) {
+          state.resolvedExpertId = res.data.resolvedExpertId;
+        }
+        if (res.data.resolvedExpertBadge) {
+          state.resolvedExpertBadge = res.data.resolvedExpertBadge;
+        }
+        state.cachedBlocks = (state.cachedBlocks ?? 0) + (res.data.cachedParagraphHits || 0);
+
+        for (const item of batch) {
+          const translated = res.data.translations[item.block.id];
+          if (translated) {
+            memoryBlockTranslations.set(item.memKey, translated);
+            injectBlockTranslation(item.block, translated);
+            state.translatedBlocks += 1;
+            completedContext.push({
+              source: item.block.plainText,
+              translation: translated,
+            });
+          }
+        }
+
+        renderStatusPill();
+        reportStateToBackground();
+      }
+    };
+
+    const workers = Array.from({ length: Math.min(concurrency, batches.length) }, () => worker());
+    await Promise.all(workers);
+  }
+
+  function startDynamicDomMutationWatcher(epoch: number, digest: SemanticDigest | undefined): void {
+    stopMutationWatcher();
+    if (!document.body || typeof MutationObserver === 'undefined') return;
+
+    mutationObserver = new MutationObserver((mutations) => {
+      if (!state.active || epoch !== runEpoch) return;
+      let hasExternalAddition = false;
+      for (const m of mutations) {
+        const targetNode = m.target.nodeType === 1 ? (m.target as Element) : m.target.parentElement;
+        if (
+          targetNode?.closest?.(
+            '[data-cf-host], [data-cf-injected], [data-cf-trace], [data-cf-gloss], [data-cf-prose-group]',
+          )
+        ) {
+          continue;
+        }
+        if (m.type === 'attributes') {
+          if (targetNode && !targetNode.hasAttribute?.('data-cf-translated')) {
+            hasExternalAddition = true;
+            break;
+          }
+          continue;
+        }
+        for (let i = 0; i < m.addedNodes.length; i++) {
+          const node = m.addedNodes[i];
+          if (node.nodeType !== 1) continue;
+          const el = node as Element;
+          if (
+            el.hasAttribute?.('data-cf-injected') ||
+            el.hasAttribute?.('data-cf-host') ||
+            el.hasAttribute?.('data-cf-trace') ||
+            el.hasAttribute?.('data-cf-gloss') ||
+            el.hasAttribute?.('data-cf-prose-group') ||
+            el.closest?.(
+              '[data-cf-host], [data-cf-injected], [data-cf-trace], [data-cf-gloss], [data-cf-prose-group]',
+            )
+          ) {
+            continue;
+          }
+          hasExternalAddition = true;
+          break;
+        }
+        if (hasExternalAddition) break;
+      }
+
+      if (!hasExternalAddition) return;
+      if (mutationTimer !== null) clearTimeout(mutationTimer);
+      mutationTimer = setTimeout(() => {
+        if (!state.active || epoch !== runEpoch || !activeAbortController) return;
+        wrapOrphanInlineProseRuns(document);
+        const freshBlocks = scanTranslatableBlocks(document, {
+          targetLang: settings.translation.targetLang,
+        }).filter((b) => !b.element.hasAttribute('data-cf-translated'));
+        if (freshBlocks.length === 0) return;
+        state.totalBlocks += freshBlocks.length;
+        state.phase = 'translating';
+        renderStatusPill();
+        void translateBlockQueue(freshBlocks, epoch, digest, activeAbortController.signal)
+          .then(() => {
+            if (epoch === runEpoch && state.active) {
+              state.phase = 'ready';
+              renderStatusPill();
+              reportStateToBackground();
+            }
+          })
+          .catch(() => {
+            // keep already-translated blocks intact on incremental scroll error
+          });
+      }, 160);
+    });
+
+    mutationObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['style', 'class', 'hidden'],
+    });
+  }
+
+  async function startWebpageTranslation(epoch: number): Promise<void> {
+    if (activeAbortController) {
+      activeAbortController.abort();
+    }
+    const controller = new AbortController();
+    activeAbortController = controller;
+
+    try {
+      // 同步最新配置
+      const settingsRes = await sendRuntimeMessage({ type: 'GET_SETTINGS' });
+      if (epoch !== runEpoch || controller.signal.aborted) return;
+      if (settingsRes.ok) {
+        settings = settingsRes.data;
+      }
+
+      const activeProfile = getActiveLlmProfile(settings);
+      if (!isLlmProfileConfigured(activeProfile)) {
+        state.active = false;
+        state.phase = 'error';
+        state.errorCode = 'LLM_NOT_CONFIGURED';
+        state.error = `请先在弹窗填写 ${activeProfile.name || 'DeepSeek'} API Key`;
+        applyDocumentThemeAttributes();
+        renderStatusPill();
+        renderFloatingBall();
+        reportStateToBackground();
+        return;
+      }
+
+      applyDocumentThemeAttributes();
+      renderFloatingBall();
+
+      wrapOrphanInlineProseRuns(document);
+      const allBlocks = scanTranslatableBlocks(document, {
+        targetLang: settings.translation.targetLang,
+      });
+
+      if (allBlocks.length === 0) {
+        state.phase = 'ready';
+        state.totalBlocks = 0;
+        state.translatedBlocks = 0;
+        renderStatusPill();
+        reportStateToBackground();
+        return;
+      }
+
+      const orderedBlocks = prioritizeViewportBlocks(allBlocks);
+      state.totalBlocks = orderedBlocks.length;
+      state.translatedBlocks = 0;
+      state.cachedBlocks = 0;
+
+      const skeleton = extractPageSemanticSkeleton(document, window.location.href, {
+        blocks: allBlocks,
+        targetLang: settings.translation.targetLang,
+      });
+
+      const fastRoute = routeExpertHeuristic({
+        url: skeleton.url,
+        title: skeleton.title,
+        metaDescription: skeleton.metaDescription,
+        jsonLdTypes: skeleton.jsonLdTypes,
+        headings: skeleton.headings,
+        sampleText: skeleton.sampleText,
+        codeDensity: skeleton.codeDensity,
+        hasMath: skeleton.hasMath,
+        configuredExpertId: settings.refine.expertId,
+        customExperts: settings.refine.customExperts,
+      });
+      state.resolvedExpertId = fastRoute.expertId;
+      state.resolvedExpertBadge = fastRoute.badge;
+      renderStatusPill();
+      reportStateToBackground();
+
+      let digest: SemanticDigest | undefined;
+      if (settings.refine.enabled) {
+        const preflightRes = await sendRuntimeMessage({
+          type: 'WEBPAGE_PREFLIGHT',
+          url: skeleton.url,
+          title: skeleton.title,
+          htmlLang: skeleton.htmlLang,
+          metaDescription: skeleton.metaDescription,
+          jsonLdTypes: skeleton.jsonLdTypes,
+          headings: skeleton.headings,
+          sampleText: skeleton.sampleText,
+          candidateTerms: skeleton.candidateTerms,
+          codeDensity: skeleton.codeDensity,
+          hasMath: skeleton.hasMath,
+          sourceLang: settings.translation.sourceLang,
+          targetLang: settings.translation.targetLang,
+        });
+
+        if (epoch !== runEpoch || controller.signal.aborted) return;
+
+        if (!preflightRes.ok) {
+          state.active = false;
+          state.phase = 'error';
+          state.errorCode = preflightRes.error.code;
+          state.error = preflightRes.error.message;
+          applyDocumentThemeAttributes();
+          renderStatusPill();
+          renderFloatingBall();
+          reportStateToBackground();
+          return;
+        }
+
+        digest = preflightRes.data;
+        state.digest = digest;
+        state.resolvedExpertId = digest.expertId;
+        state.resolvedExpertBadge = digest.domainBadge;
+        state.termCount = digest.glossary?.length ?? 0;
+      } else {
+        state.digest = undefined;
+        state.termCount = settings.translation.customGlossary.length;
+      }
+
+      state.phase = 'translating';
+      renderStatusPill();
+      reportStateToBackground();
+
+      await translateBlockQueue(orderedBlocks, epoch, digest, controller.signal);
+
+      if (epoch !== runEpoch || controller.signal.aborted) return;
+
+      state.phase = 'ready';
+      renderStatusPill();
+      renderFloatingBall();
+      reportStateToBackground();
+      startDynamicDomMutationWatcher(epoch, digest);
+    } catch (err) {
+      if (epoch !== runEpoch || controller.signal.aborted) return;
+      state.active = false;
+      state.phase = 'error';
+      state.error =
+        err instanceof Error ? err.message : '翻译请求失败，请检查模型配置或稍后重试。';
+      applyDocumentThemeAttributes();
+      renderStatusPill();
+      renderFloatingBall();
+      reportStateToBackground();
+    }
+  }
+
+  function activateStartCommand(
+    displayMode?: WebpageDisplayMode,
+    theme?: WebpageThemePreset,
+  ): WebpageTranslateState {
+    if (displayMode) {
+      state.displayMode = displayMode;
+      settings.display.mode = displayMode;
+    }
+    if (theme) {
+      state.theme = theme;
+      settings.display.theme = theme;
+    }
+
+    // 若当前已在运行或已完成，且只是切换模式/主题，则毫秒级无感刷新样式即可！
+    if (state.active && (state.phase === 'ready' || state.phase === 'translating')) {
+      applyDocumentThemeAttributes();
+      renderStatusPill();
+      renderFloatingBall();
+      reportStateToBackground();
+      return getStateSnapshot();
+    }
+
+    runEpoch += 1;
+    const currentEpoch = runEpoch;
+    const preview = routeExpertHeuristic({
+      url: window.location.href,
+      title: document.title,
+      configuredExpertId: settings.refine.expertId,
+      customExperts: settings.refine.customExperts,
+    });
+
+    state.active = true;
+    state.phase = 'analyzing';
+    state.error = undefined;
+    state.errorCode = undefined;
+    state.resolvedExpertId = preview.expertId;
+    state.resolvedExpertBadge = preview.badge;
+
+    applyDocumentThemeAttributes();
+    renderStatusPill();
+    renderFloatingBall();
+    reportStateToBackground();
+
+    void startWebpageTranslation(currentEpoch);
+    return getStateSnapshot();
+  }
+
+  function handleUserToggleTrigger(): void {
+    if (state.active) {
+      restoreOriginalDom();
+      reportStateToBackground();
+    } else {
+      activateStartCommand();
+    }
+  }
+
+  // ============================================================
+  // 点词权威双语词典（外科手术级单字符边界命中检测 + 渐进式双阶段悬浮卡）
+  // ============================================================
+
+  function hitTestWordAtPoint(
+    clientX: number,
+    clientY: number,
+    targetEl: Element | null,
+  ): WordClickHitResult | null {
+    if (!targetEl) return null;
+    if (targetEl.closest?.('[data-cf-host]')) return null;
+    if (
+      targetEl.closest?.(IGNORED_CLICK_ANCESTOR_SELECTOR) ||
+      (targetEl as HTMLElement).isContentEditable
+    ) {
+      return null;
+    }
+
+    const buildHitFromExistingTrace = (traceEl: HTMLElement): WordClickHitResult | null => {
+      const wordTextNode = findPrimaryWordTextNodeInTrace(traceEl);
+      if (!wordTextNode) return null;
+      const rawWord = wordTextNode.data;
+      const word = traceEl.getAttribute('data-cf-word') || normalizeLookupWord(rawWord);
+      if (!word) return null;
+
+      const wordRange = document.createRange();
+      wordRange.setStart(wordTextNode, 0);
+      wordRange.setEnd(wordTextNode, wordTextNode.data.length);
+      const traceRect = traceEl.getBoundingClientRect();
+      const wordRect =
+        traceRect.width > 0 || traceRect.height > 0 ? traceRect : wordRange.getBoundingClientRect();
+      const ctxInfo = extractCleanSourceParagraphContext(wordTextNode, 0);
+
+      return {
+        word,
+        rawWord,
+        wordRange,
+        wordRect,
+        existingTraceEl: traceEl,
+        sentence: ctxInfo.sentence,
+        ...(ctxInfo.sentenceTranslation
+          ? { sentenceTranslation: ctxInfo.sentenceTranslation }
+          : {}),
+      };
+    };
+
+    const clickedTraceEl = targetEl.closest?.('[data-cf-trace="1"]') as HTMLElement | null;
+    if (clickedTraceEl) {
+      return buildHitFromExistingTrace(clickedTraceEl);
+    }
+
+    const insideInjectedTrans = Boolean(
+      targetEl.closest?.('font.cf-web-trans[data-cf-injected="1"]'),
+    );
+
+    const caret = resolveCaretAtPoint(clientX, clientY);
+    if (!caret) return null;
+
+    const { textNode, offset } = caret;
+    const parentEl = textNode.parentElement;
+    if (!parentEl) return null;
+    if (
+      parentEl.closest?.('[data-cf-host]') ||
+      parentEl.closest?.(IGNORED_CLICK_ANCESTOR_SELECTOR) ||
+      parentEl.isContentEditable
+    ) {
+      return null;
+    }
+
+    const caretTraceEl = parentEl.closest?.('[data-cf-trace="1"]') as HTMLElement | null;
+    if (caretTraceEl) {
+      const traceRect = caretTraceEl.getBoundingClientRect();
+      if (
+        (traceRect.width === 0 && traceRect.height === 0) ||
+        (clientX >= traceRect.left - 4 &&
+          clientX <= traceRect.right + 4 &&
+          clientY >= traceRect.top - 4 &&
+          clientY <= traceRect.bottom + 4)
+      ) {
+        return buildHitFromExistingTrace(caretTraceEl);
+      }
+      return null;
+    }
+
+    const text = textNode.data;
+    if (!text || !text.trim()) return null;
+
+    const candidateIndices: number[] = [];
+    if (offset >= 0 && offset < text.length) candidateIndices.push(offset);
+    if (offset - 1 >= 0 && offset - 1 < text.length) candidateIndices.push(offset - 1);
+
+    let matchedIdx = -1;
+    for (const idx of candidateIndices) {
+      const probeToken = extractWordAtOffset(text, idx);
+      if (!probeToken) continue;
+
+      const charRange = document.createRange();
+      charRange.setStart(textNode, idx);
+      charRange.setEnd(textNode, idx + 1);
+      const charRect = charRange.getBoundingClientRect();
+
+      if (
+        (charRect.width > 0 || charRect.height > 0) &&
+        clientX >= charRect.left - 4 &&
+        clientX <= charRect.right + 4 &&
+        clientY >= charRect.top - 4 &&
+        clientY <= charRect.bottom + 4
+      ) {
+        matchedIdx = idx;
+        break;
+      }
+    }
+
+    if (matchedIdx < 0) return null;
+
+    const extracted = extractWordAtOffset(text, matchedIdx);
+    if (!extracted) return null;
+
+    const targetNorm = normalizeLanguageCode(settings.translation.targetLang);
+
+    // 若点击位置位于已注入的目标语言译文块内，仅允许查询内嵌拉丁外语术语，跳过中文译文自身
+    if (insideInjectedTrans) {
+      const isEmbeddedLatin = /^[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F'-]{1,47}$/.test(
+        extracted.rawWord,
+      );
+      if (!isEmbeddedLatin || targetNorm === 'en') {
+        return null;
+      }
+    }
+
+    const ctxInfo = extractCleanSourceParagraphContext(textNode, extracted.startOffset);
+
+    // 当目标语言为中文时，过滤非日语上下文中的纯汉字点击，避免在中文页面误弹词典
+    if (targetNorm.startsWith('zh') && /^[\u4e00-\u9fff]+$/.test(extracted.word)) {
+      const isJapaneseLangAttr = Boolean(parentEl.closest?.('[lang^="ja"], [lang^="JA"]'));
+      if (!ctxInfo.hasJapaneseKana && !isJapaneseLangAttr) {
+        return null;
+      }
+    }
+
+    const wordRange = document.createRange();
+    wordRange.setStart(textNode, extracted.startOffset);
+    wordRange.setEnd(textNode, extracted.endOffset);
+    const wordRect = wordRange.getBoundingClientRect();
+
+    return {
+      word: extracted.word,
+      rawWord: extracted.rawWord,
+      wordRange,
+      wordRect,
+      sentence: ctxInfo.sentence,
+      ...(ctxInfo.sentenceTranslation
+        ? { sentenceTranslation: ctxInfo.sentenceTranslation }
+        : {}),
+    };
+  }
+
+  function clampDictionaryCardPosition(card: HTMLDivElement, wordRect: DOMRect): void {
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const cardWidth = Math.min(356, vw - 24);
+    const measuredHeight = card.getBoundingClientRect().height || 260;
+
+    let left = Math.round(wordRect.left + wordRect.width / 2 - cardWidth / 2);
+    left = Math.max(12, Math.min(vw - cardWidth - 12, left));
+
+    let top = Math.round(wordRect.bottom + 8);
+    if (top + measuredHeight > vh - 12 && wordRect.top - 8 - measuredHeight >= 12) {
+      top = Math.round(wordRect.top - 8 - measuredHeight);
+    } else if (top + measuredHeight > vh - 12) {
+      top = Math.max(12, vh - Math.round(measuredHeight) - 12);
+    }
+
+    card.style.left = `${left}px`;
+    card.style.top = `${top}px`;
+  }
+
+  async function playDictionaryAudio(
+    entry: DictionaryEntry,
+    accent: 'uk' | 'us',
+    btnEl?: HTMLButtonElement | null,
+  ): Promise<void> {
+    stopActiveDictionaryAudio();
+    if (btnEl) {
+      btnEl.setAttribute('data-playing', '1');
+    }
+
+    const clearPlaying = () => {
+      btnEl?.removeAttribute('data-playing');
+    };
+
+    const speakWithBrowserFallback = (lang: string) => {
+      try {
+        if (typeof window.speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined') {
+          const utter = new SpeechSynthesisUtterance(entry.word);
+          utter.lang = lang;
+          utter.rate = 0.96;
+          utter.onend = clearPlaying;
+          utter.onerror = clearPlaying;
+          window.speechSynthesis.speak(utter);
+          return;
+        }
+      } catch {
+        // ignore speech synthesis restrictions
+      }
+      clearPlaying();
+    };
+
+    const res = await sendRuntimeMessage({
+      type: 'FETCH_WORD_AUDIO',
+      word: entry.word,
+      accent,
+      audioQuery: accent === 'uk' ? entry.ukAudioQuery : entry.usAudioQuery,
+      audioUrl: accent === 'uk' ? entry.ukAudioUrl : entry.usAudioUrl,
+    });
+
+    if (!res.ok) {
+      speakWithBrowserFallback(accent === 'uk' ? 'en-GB' : 'en-US');
+      return;
+    }
+
+    if (res.data.dataUrl && typeof Audio !== 'undefined') {
+      try {
+        const audio = new Audio(res.data.dataUrl);
+        activeAudioEl = audio;
+        audio.addEventListener('ended', clearPlaying, { once: true });
+        audio.addEventListener(
+          'error',
+          () => {
+            speakWithBrowserFallback(res.data.fallbackLang);
+          },
+          { once: true },
+        );
+        await audio.play();
+        return;
+      } catch {
+        speakWithBrowserFallback(res.data.fallbackLang);
+        return;
+      }
+    }
+
+    speakWithBrowserFallback(res.data.fallbackLang);
+  }
+
+  function openDictionaryCardForHit(hit: WordClickHitResult): void {
+    dismissSelectionUi();
+    dismissDictionaryCard();
+
+    const seq = ++dictLookupSeq;
+    const traceRef: { el: HTMLElement | null; range: Range | null } = {
+      el: hit.existingTraceEl ?? null,
+      range: hit.wordRange,
+    };
+    activeCardTraceRef = traceRef;
+    setNonDestructiveWordHighlight(hit.wordRange);
+
+    const syncTraceForEntry = (entry: DictionaryEntry, isContextualStage: boolean) => {
+      if (!settings.dictionary.wordTrace || !settings.dictionary.enabled) {
+        return;
+      }
+      const gloss = extractConciseWordGloss(entry);
+      if (!gloss) return;
+      const isContextual = Boolean(
+        isContextualStage || entry.contextualGloss || entry.contextualMeaning,
+      );
+      traceRef.el = applyOrUpdateWordTrace({
+        word: entry.word || hit.word,
+        range: hit.wordRange,
+        existingTrace: traceRef.el,
+        gloss,
+        traceStyle: settings.dictionary.traceStyle,
+        isContextual,
+      });
+      if (traceRef.el) {
+        setNonDestructiveWordHighlight(hit.wordRange);
+        const updatedRect = traceRef.el.getBoundingClientRect();
+        if (updatedRect.width > 0 || updatedRect.height > 0) {
+          hit.wordRect = updatedRect;
+        }
+      }
+    };
+
+    const host = ensureUiHost();
+    const card = document.createElement('div');
+    card.className = 'cf-web-dict-card notranslate';
+    card.setAttribute('data-cf-host', '1');
+    card.setAttribute('data-testid', 'cf-web-dict-card');
+    card.setAttribute('data-word', hit.word);
+
+    let currentEntry: DictionaryEntry = {
+      word: hit.word,
+      meanings: [],
+      examples: [],
+      providerSource: 'authoritative',
+      fetchedAt: Date.now(),
+    };
+    let currentWbEntry: WordbookEntry | undefined;
+    let isSavedInWordbook = false;
+    let wbBusy = false;
+
+    const currentContextSnapshot: WordbookContextSnapshot = {
+      sentence: hit.sentence,
+      ...(hit.sentenceTranslation ? { sentenceTranslation: hit.sentenceTranslation } : {}),
+      pageTitle: document.title || normalizeHostname(window.location.href) || '网页阅读',
+      pageUrl: window.location.href,
+      hostname: normalizeHostname(window.location.href),
+      capturedAt: Date.now(),
+    };
+
+    // 1. Header
+    const header = document.createElement('div');
+    header.className = 'cf-dict-header';
+
+    const headWrap = document.createElement('div');
+    headWrap.className = 'cf-dict-headword-wrap';
+
+    const headRow = document.createElement('div');
+    headRow.className = 'cf-dict-headword-row';
+
+    const headwordEl = document.createElement('span');
+    headwordEl.className = 'cf-dict-headword';
+    headwordEl.setAttribute('data-testid', 'cf-dict-word');
+    headwordEl.textContent = hit.word;
+
+    const lemmaBadgeEl = document.createElement('span');
+    lemmaBadgeEl.className = 'cf-dict-lemma-badge';
+    lemmaBadgeEl.style.display = 'none';
+
+    headRow.appendChild(headwordEl);
+    headRow.appendChild(lemmaBadgeEl);
+
+    const tagsRow = document.createElement('div');
+    tagsRow.className = 'cf-dict-tags-row';
+    tagsRow.style.display = 'none';
+
+    headWrap.appendChild(headRow);
+    headWrap.appendChild(tagsRow);
+
+    const headerActions = document.createElement('div');
+    headerActions.className = 'cf-dict-header-actions';
+
+    const wbBtn = document.createElement('button');
+    wbBtn.type = 'button';
+    wbBtn.className = 'cf-dict-wordbook-btn';
+    wbBtn.setAttribute('data-testid', 'cf-dict-wordbook-btn');
+    wbBtn.setAttribute('data-saved', '0');
+    wbBtn.textContent = '☆ 加入单词本';
+
+    const updateWbButtonDom = () => {
+      if (isSavedInWordbook) {
+        const cnt = currentWbEntry?.lookupCount ?? 1;
+        wbBtn.setAttribute('data-saved', '1');
+        wbBtn.textContent = `★ 已入单词本 · ${cnt}次`;
+      } else {
+        wbBtn.setAttribute('data-saved', '0');
+        wbBtn.textContent = '☆ 加入单词本';
+      }
+      if (dictOpenWbBtnEl) {
+        dictOpenWbBtnEl.textContent = `📒 打开单词本 (${latestWordbookTotal}) ↗`;
+      }
+    };
+
+    wbBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (wbBusy) return;
+      wbBusy = true;
+
+      if (isSavedInWordbook) {
+        const targetId =
+          currentWbEntry?.id ||
+          (currentEntry.lemma || currentEntry.word).trim().toLowerCase();
+        void sendRuntimeMessage({
+          type: 'WORDBOOK_DELETE',
+          id: targetId,
+        }).then((res) => {
+          wbBusy = false;
+          if (seq !== dictLookupSeq || !card.isConnected) return;
+          if (res.ok) {
+            isSavedInWordbook = false;
+            currentWbEntry = undefined;
+            latestWordbookTotal = res.data.stats.totalCount;
+            if (traceRef.el && traceRef.el.isConnected) {
+              unwrapWordTrace(traceRef.el, hit.wordRange);
+              traceRef.el = null;
+              setNonDestructiveWordHighlight(hit.wordRange);
+            }
+            updateWbButtonDom();
+          }
+        });
+      } else {
+        void sendRuntimeMessage({
+          type: 'WORDBOOK_UPSERT',
+          entry: currentEntry,
+          context: {
+            ...currentContextSnapshot,
+            ...(currentEntry.contextualMeaning
+              ? { contextualMeaning: currentEntry.contextualMeaning }
+              : {}),
+          },
+        }).then((res) => {
+          wbBusy = false;
+          if (seq !== dictLookupSeq || !card.isConnected) return;
+          if (res.ok) {
+            isSavedInWordbook = true;
+            currentWbEntry = res.data.entry;
+            latestWordbookTotal = res.data.stats.totalCount;
+            syncTraceForEntry(
+              currentEntry,
+              Boolean(currentEntry.contextualGloss || currentEntry.contextualMeaning),
+            );
+            updateWbButtonDom();
+          }
+        });
+      }
+    });
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'cf-web-pill-close';
+    closeBtn.setAttribute('data-testid', 'cf-dict-close');
+    closeBtn.setAttribute('title', '关闭词典卡片 (Esc)');
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      dismissDictionaryCard();
+    });
+
+    headerActions.appendChild(wbBtn);
+    headerActions.appendChild(closeBtn);
+    header.appendChild(headWrap);
+    header.appendChild(headerActions);
+
+    // 2. Phonetics & Audio Row
+    const phoneticsRow = document.createElement('div');
+    phoneticsRow.className = 'cf-dict-phonetics-row';
+
+    const ukAudioBtn = document.createElement('button');
+    ukAudioBtn.type = 'button';
+    ukAudioBtn.className = 'cf-dict-audio-btn';
+    ukAudioBtn.setAttribute('data-testid', 'cf-dict-audio-uk');
+    ukAudioBtn.textContent = '🇬🇧 英 🔊';
+    ukAudioBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      void playDictionaryAudio(currentEntry, 'uk', ukAudioBtn);
+    });
+
+    const usAudioBtn = document.createElement('button');
+    usAudioBtn.type = 'button';
+    usAudioBtn.className = 'cf-dict-audio-btn';
+    usAudioBtn.setAttribute('data-testid', 'cf-dict-audio-us');
+    usAudioBtn.textContent = '🇺🇸 美 🔊';
+    usAudioBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      void playDictionaryAudio(currentEntry, 'us', usAudioBtn);
+    });
+
+    phoneticsRow.appendChild(ukAudioBtn);
+    phoneticsRow.appendChild(usAudioBtn);
+
+    // 3. Scrollable Body (AI Context + Authoritative Meanings + Examples)
+    const body = document.createElement('div');
+    body.className = 'cf-dict-body';
+
+    const aiBannerEl = document.createElement('div');
+    aiBannerEl.className = 'cf-dict-ai-banner';
+    aiBannerEl.setAttribute('data-testid', 'cf-dict-ai-context');
+    const aiLabelEl = document.createElement('div');
+    aiLabelEl.className = 'cf-dict-ai-label';
+    aiLabelEl.textContent = '✦ 本文语境';
+    const aiMeaningEl = document.createElement('div');
+    aiMeaningEl.className = 'cf-dict-ai-meaning';
+    aiBannerEl.appendChild(aiLabelEl);
+    aiBannerEl.appendChild(aiMeaningEl);
+
+    if (settings.dictionary.aiContextEnrich) {
+      aiBannerEl.setAttribute('data-loading', '1');
+      aiMeaningEl.textContent = 'AI 正在结合当前原句精准定意...';
+    } else {
+      aiBannerEl.style.display = 'none';
+    }
+
+    const meaningsContainer = document.createElement('div');
+    meaningsContainer.className = 'cf-dict-meanings-list';
+    meaningsContainer.setAttribute('data-testid', 'cf-dict-meanings');
+    const initialHint = document.createElement('div');
+    initialHint.className = 'cf-dict-empty-hint';
+    initialHint.textContent = '正在检索权威双解词典...';
+    meaningsContainer.appendChild(initialHint);
+
+    const examplesContainer = document.createElement('div');
+    examplesContainer.className = 'cf-dict-examples-section';
+    examplesContainer.setAttribute('data-testid', 'cf-dict-examples');
+    examplesContainer.style.display = 'none';
+
+    body.appendChild(aiBannerEl);
+    body.appendChild(meaningsContainer);
+    body.appendChild(examplesContainer);
+
+    // 4. Footer
+    const footer = document.createElement('div');
+    footer.className = 'cf-dict-footer';
+
+    const openWbBtn = document.createElement('button');
+    openWbBtn.type = 'button';
+    openWbBtn.className = 'cf-dict-open-wb-btn';
+    openWbBtn.setAttribute('data-testid', 'cf-dict-open-wordbook');
+    openWbBtn.textContent = `📒 打开单词本 (${latestWordbookTotal}) ↗`;
+    openWbBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      void sendRuntimeMessage({ type: 'OPEN_OPTIONS', tab: 'wordbook' });
+    });
+    dictOpenWbBtnEl = openWbBtn;
+
+    const triggerSwitch = document.createElement('div');
+    triggerSwitch.className = 'cf-dict-trigger-switch';
+
+    const triggerDefs: Array<{ label: string; mode: DictionaryTriggerMode; enabled: boolean }> = [
+      { label: '单击', mode: 'click', enabled: true },
+      { label: '双击', mode: 'dblclick', enabled: true },
+      { label: '暂停', mode: 'off', enabled: false },
+    ];
+
+    const triggerBtns: HTMLButtonElement[] = [];
+    const syncTriggerButtons = () => {
+      const activeKey = !settings.dictionary.enabled
+        ? 'off'
+        : settings.dictionary.triggerMode;
+      triggerDefs.forEach((def, idx) => {
+        const b = triggerBtns[idx];
+        if (b) {
+          b.setAttribute('data-active', activeKey === def.mode ? '1' : '0');
+        }
+      });
+    };
+
+    for (const def of triggerDefs) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cf-dict-trigger-opt';
+      b.textContent = def.label;
+      b.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        settings.dictionary.enabled = def.enabled;
+        settings.dictionary.triggerMode = def.mode;
+        syncTriggerButtons();
+        void sendRuntimeMessage({
+          type: 'UPDATE_SETTINGS',
+          patch: {
+            dictionary: {
+              enabled: def.enabled,
+              triggerMode: def.mode,
+            },
+          },
+        });
+        if (!def.enabled || def.mode === 'off') {
+          if (!def.enabled) {
+            unwrapAllWordTraces(traceRef);
+          }
+          dismissDictionaryCard();
+        }
+      });
+      triggerBtns.push(b);
+      triggerSwitch.appendChild(b);
+    }
+    syncTriggerButtons();
+
+    const footerControls = document.createElement('div');
+    footerControls.className = 'cf-dict-footer-controls';
+
+    const traceBtn = document.createElement('button');
+    traceBtn.type = 'button';
+    traceBtn.className = 'cf-dict-trace-btn';
+    traceBtn.setAttribute('data-testid', 'cf-dict-trace-btn');
+    traceBtn.setAttribute('title', '查词后在单词原位保留词义留痕');
+    const syncTraceBtnUi = () => {
+      const traceOn = Boolean(settings.dictionary.wordTrace);
+      traceBtn.setAttribute('data-active', traceOn ? '1' : '0');
+      traceBtn.textContent = traceOn ? '✓ 留痕' : '留痕';
+    };
+    syncTraceBtnUi();
+    traceBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const nextTrace = !settings.dictionary.wordTrace;
+      settings.dictionary.wordTrace = nextTrace;
+      syncTraceBtnUi();
+      if (!nextTrace) {
+        unwrapAllWordTraces(traceRef);
+        setNonDestructiveWordHighlight(hit.wordRange);
+      } else {
+        syncTraceForEntry(
+          currentEntry,
+          Boolean(currentEntry.contextualGloss || currentEntry.contextualMeaning),
+        );
+      }
+      void sendRuntimeMessage({
+        type: 'UPDATE_SETTINGS',
+        patch: {
+          dictionary: {
+            wordTrace: nextTrace,
+          },
+        },
+      });
+    });
+    dictTraceBtnEl = traceBtn;
+
+    footerControls.appendChild(traceBtn);
+    footerControls.appendChild(triggerSwitch);
+
+    footer.appendChild(openWbBtn);
+    footer.appendChild(footerControls);
+
+    card.appendChild(header);
+    card.appendChild(phoneticsRow);
+    card.appendChild(body);
+    card.appendChild(footer);
+    host.appendChild(card);
+    dictCardEl = card;
+    clampDictionaryCardPosition(card, hit.wordRect);
+
+    const renderEntryIntoCard = (entry: DictionaryEntry, isFinalStage: boolean) => {
+      currentEntry = entry;
+      headwordEl.textContent = entry.word || hit.word;
+
+      if (entry.lemma && entry.lemma.toLowerCase() !== (entry.word || hit.word).toLowerCase()) {
+        lemmaBadgeEl.textContent = `原型 ${entry.lemma}`;
+        lemmaBadgeEl.style.display = 'inline-flex';
+      } else {
+        lemmaBadgeEl.style.display = 'none';
+      }
+
+      // 柯林斯星级与考试标签
+      while (tagsRow.firstChild) tagsRow.removeChild(tagsRow.firstChild);
+      if (entry.collinsStar && entry.collinsStar > 0) {
+        const starSpan = document.createElement('span');
+        starSpan.className = 'cf-dict-stars';
+        starSpan.textContent = '★'.repeat(Math.min(5, entry.collinsStar));
+        starSpan.setAttribute('title', `柯林斯 ${entry.collinsStar} 星高频核心词`);
+        tagsRow.appendChild(starSpan);
+      }
+      if (entry.examTags && entry.examTags.length > 0) {
+        for (const tag of entry.examTags.slice(0, 5)) {
+          const tagEl = document.createElement('span');
+          tagEl.className = 'cf-dict-exam-tag';
+          tagEl.textContent = tag;
+          tagsRow.appendChild(tagEl);
+        }
+      }
+      tagsRow.style.display = tagsRow.childNodes.length > 0 ? 'flex' : 'none';
+
+      // 英美音标
+      const cleanUk = entry.ukPhonetic ? entry.ukPhonetic.replace(/^\/+|\/+$/g, '') : '';
+      const cleanUs = entry.usPhonetic ? entry.usPhonetic.replace(/^\/+|\/+$/g, '') : '';
+      ukAudioBtn.textContent = cleanUk ? `🇬🇧 英 /${cleanUk}/ 🔊` : '🇬🇧 英 🔊';
+      usAudioBtn.textContent = cleanUs ? `🇺🇸 美 /${cleanUs}/ 🔊` : '🇺🇸 美 🔊';
+
+      // AI 本文语境横幅
+      if (entry.contextualMeaning) {
+        aiBannerEl.style.display = 'flex';
+        aiBannerEl.removeAttribute('data-loading');
+        aiLabelEl.textContent = entry.contextualPos
+          ? `✦ 本文语境 · ${entry.contextualPos}`
+          : '✦ 本文语境';
+        aiMeaningEl.textContent = entry.contextualMeaning;
+      } else if (isFinalStage || !settings.dictionary.aiContextEnrich) {
+        aiBannerEl.style.display = 'none';
+        aiBannerEl.removeAttribute('data-loading');
+      }
+
+      // 权威词性双解释义 + 词形变化 + 词源
+      while (meaningsContainer.firstChild) {
+        meaningsContainer.removeChild(meaningsContainer.firstChild);
+      }
+
+      if (entry.meanings.length > 0) {
+        for (const m of entry.meanings.slice(0, 5)) {
+          const row = document.createElement('div');
+          row.className = 'cf-dict-meaning-item';
+
+          if (m.pos) {
+            const posEl = document.createElement('span');
+            posEl.className = 'cf-dict-pos-badge';
+            posEl.textContent = m.pos;
+            if (m.posLabel) posEl.setAttribute('title', m.posLabel);
+            row.appendChild(posEl);
+          }
+
+          const defGroup = document.createElement('div');
+          defGroup.className = 'cf-dict-def-group';
+
+          const zhEl = document.createElement('div');
+          zhEl.className = 'cf-dict-def-zh';
+          zhEl.textContent = m.defZh;
+          defGroup.appendChild(zhEl);
+
+          if (m.defEn && m.defEn !== m.defZh) {
+            const enEl = document.createElement('div');
+            enEl.className = 'cf-dict-def-en';
+            enEl.textContent = m.defEn;
+            defGroup.appendChild(enEl);
+          }
+
+          row.appendChild(defGroup);
+          meaningsContainer.appendChild(row);
+        }
+
+        if (entry.wordForms && entry.wordForms.length > 0) {
+          const formsRow = document.createElement('div');
+          formsRow.className = 'cf-dict-forms-row';
+          for (const wf of entry.wordForms.slice(0, 5)) {
+            const chip = document.createElement('span');
+            chip.className = 'cf-dict-form-chip';
+            chip.textContent = `${wf.label} ${wf.value}`;
+            formsRow.appendChild(chip);
+          }
+          meaningsContainer.appendChild(formsRow);
+        }
+
+        if (entry.etymology) {
+          const etymEl = document.createElement('div');
+          etymEl.className = 'cf-dict-etymology';
+          etymEl.textContent = `词源 · ${entry.etymology}`;
+          meaningsContainer.appendChild(etymEl);
+        }
+      } else if (isFinalStage) {
+        const emptyEl = document.createElement('div');
+        emptyEl.className = 'cf-dict-empty-hint';
+        emptyEl.textContent = entry.contextualMeaning
+          ? '已通过 AI 结合上下文解析当前词汇义项。'
+          : '暂未检索到该词条，配置大模型 API Key 后即可解锁多语种词汇与语境释义。';
+        meaningsContainer.appendChild(emptyEl);
+      } else {
+        const loadingEl = document.createElement('div');
+        loadingEl.className = 'cf-dict-empty-hint';
+        loadingEl.textContent = '正在结合上下文解析多语种词条...';
+        meaningsContainer.appendChild(loadingEl);
+      }
+
+      // 权威双语例句（纯 DOM <strong> 高亮目标词）
+      while (examplesContainer.firstChild) {
+        examplesContainer.removeChild(examplesContainer.firstChild);
+      }
+
+      if (entry.examples && entry.examples.length > 0) {
+        examplesContainer.style.display = 'flex';
+        const secTitle = document.createElement('div');
+        secTitle.className = 'cf-dict-section-title';
+        secTitle.textContent = '权威双语例句';
+        examplesContainer.appendChild(secTitle);
+
+        const boldTargets = [
+          entry.word,
+          hit.rawWord,
+          ...(entry.lemma ? [entry.lemma] : []),
+        ];
+
+        for (const ex of entry.examples.slice(0, 3)) {
+          const exItem = document.createElement('div');
+          exItem.className = 'cf-dict-example-item';
+
+          const srcLine = document.createElement('div');
+          srcLine.className = 'cf-dict-example-src';
+          appendBoldHighlightedExample(srcLine, ex.sourceText, boldTargets);
+
+          if (ex.origin) {
+            const originBadge = document.createElement('span');
+            originBadge.className = 'cf-dict-example-origin';
+            originBadge.textContent = ex.origin.replace(/英汉双解大词典/g, '');
+            srcLine.appendChild(originBadge);
+          }
+
+          exItem.appendChild(srcLine);
+
+          if (ex.targetText) {
+            const tgtLine = document.createElement('div');
+            tgtLine.className = 'cf-dict-example-tgt';
+            tgtLine.textContent = ex.targetText;
+            exItem.appendChild(tgtLine);
+          }
+
+          examplesContainer.appendChild(exItem);
+        }
+      } else {
+        examplesContainer.style.display = 'none';
+      }
+
+      clampDictionaryCardPosition(card, hit.wordRect);
+    };
+
+    // Stage 1: 'fast' (< 100ms 秒出本地缓存或有道柯林斯权威双解)
+    void sendRuntimeMessage({
+      type: 'LOOKUP_WORD',
+      word: hit.word,
+      sentence: hit.sentence,
+      sentenceTranslation: hit.sentenceTranslation,
+      pageUrl: window.location.href,
+      pageTitle: document.title,
+      sourceLang: settings.translation.sourceLang,
+      targetLang: settings.translation.targetLang,
+      digest: state.digest,
+      stage: 'fast',
+    }).then((fastRes) => {
+      if (seq !== dictLookupSeq || !card.isConnected) return;
+
+      const needAiStage =
+        settings.dictionary.aiContextEnrich ||
+        !fastRes.ok ||
+        fastRes.data.entry.meanings.length === 0;
+
+      if (fastRes.ok) {
+        currentWbEntry = fastRes.data.wordbookEntry;
+        isSavedInWordbook = fastRes.data.savedInWordbook;
+        latestWordbookTotal = fastRes.data.wordbookTotal;
+        syncTraceForEntry(
+          fastRes.data.entry,
+          Boolean(fastRes.data.entry.contextualGloss || fastRes.data.entry.contextualMeaning),
+        );
+        updateWbButtonDom();
+        renderEntryIntoCard(
+          fastRes.data.entry,
+          !needAiStage || Boolean(fastRes.data.entry.contextualMeaning),
+        );
+
+        if (settings.dictionary.autoPronounce) {
+          const accent = settings.dictionary.pronunciationAccent === 'uk' ? 'uk' : 'us';
+          void playDictionaryAudio(
+            fastRes.data.entry,
+            accent,
+            accent === 'uk' ? ukAudioBtn : usAudioBtn,
+          );
+        }
+      }
+
+      if (!needAiStage || (fastRes.ok && fastRes.data.entry.contextualMeaning)) {
+        aiBannerEl.removeAttribute('data-loading');
+        if (!fastRes.ok || !fastRes.data.entry.contextualMeaning) {
+          aiBannerEl.style.display = 'none';
+        }
+        return;
+      }
+
+      // Stage 2: 'ai-context' (渐进填充本文语境精准定意或多语种释义)
+      void sendRuntimeMessage({
+        type: 'LOOKUP_WORD',
+        word: hit.word,
+        sentence: hit.sentence,
+        sentenceTranslation: hit.sentenceTranslation,
+        pageUrl: window.location.href,
+        pageTitle: document.title,
+        sourceLang: settings.translation.sourceLang,
+        targetLang: settings.translation.targetLang,
+        digest: state.digest,
+        stage: 'ai-context',
+      }).then((aiRes) => {
+        if (seq !== dictLookupSeq || !card.isConnected) {
+          // 若用户已连续点击下一个词关闭旧浮卡，但旧词的页内留痕仍存活，后台静默就地升级为 AI 精准语境微注
+          if (
+            aiRes.ok &&
+            traceRef.el &&
+            traceRef.el.isConnected &&
+            settings.dictionary.enabled &&
+            settings.dictionary.wordTrace
+          ) {
+            const upgradedGloss = extractConciseWordGloss(aiRes.data.entry);
+            if (upgradedGloss) {
+              applyOrUpdateWordTrace({
+                word: aiRes.data.entry.word || hit.word,
+                range: hit.wordRange,
+                existingTrace: traceRef.el,
+                gloss: upgradedGloss,
+                traceStyle: settings.dictionary.traceStyle,
+                isContextual: Boolean(
+                  aiRes.data.entry.contextualGloss || aiRes.data.entry.contextualMeaning,
+                ),
+              });
+            }
+          }
+          return;
+        }
+        if (!aiRes.ok) {
+          aiBannerEl.style.display = 'none';
+          aiBannerEl.removeAttribute('data-loading');
+          return;
+        }
+        currentWbEntry = aiRes.data.wordbookEntry ?? currentWbEntry;
+        isSavedInWordbook = aiRes.data.savedInWordbook;
+        latestWordbookTotal = aiRes.data.wordbookTotal;
+        syncTraceForEntry(
+          aiRes.data.entry,
+          Boolean(aiRes.data.entry.contextualGloss || aiRes.data.entry.contextualMeaning),
+        );
+        updateWbButtonDom();
+        renderEntryIntoCard(aiRes.data.entry, true);
+      });
+    });
+  }
+
+  // 1. 零延迟同步消息监听（100% return false，永不挂起消息端口！）
+  if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+    chrome.runtime.onMessage.addListener((rawMsg, _sender, sendResponse) => {
+      if (!isBackgroundToClientMessage(rawMsg)) {
+        return false;
+      }
+
+      if (rawMsg.type === 'PING_CONTENT_SCRIPT') {
+        const ack: ContentCommandAck = { ok: true, state: getStateSnapshot() };
+        sendResponse(ack);
+        return false;
+      }
+
+      if (rawMsg.type === 'WEBPAGE_TOGGLE_COMMAND') {
+        const action = rawMsg.forceAction ?? (state.active ? 'restore' : 'start');
+        if (action === 'restore') {
+          restoreOriginalDom();
+          reportStateToBackground();
+          sendResponse({ ok: true, state: getStateSnapshot() } satisfies ContentCommandAck);
+          return false;
+        }
+        const nextSnap = activateStartCommand(rawMsg.displayMode, rawMsg.theme);
+        sendResponse({ ok: true, state: nextSnap } satisfies ContentCommandAck);
+        return false;
+      }
+
+      if (rawMsg.type === 'SETTINGS_UPDATED') {
+        const wasAutoTracing =
+          settings.dictionary.enabled &&
+          settings.dictionary.wordTrace &&
+          settings.dictionary.autoTraceWordbook;
+        settings = rawMsg.settings;
+        state.displayMode = settings.display.mode;
+        state.theme = settings.display.theme;
+        if (!state.active) {
+          const preview = routeExpertHeuristic({
+            url: window.location.href,
+            title: document.title,
+            configuredExpertId: settings.refine.expertId,
+            customExperts: settings.refine.customExperts,
+          });
+          state.resolvedExpertId = preview.expertId;
+          state.resolvedExpertBadge = preview.badge;
+        }
+        applyDocumentThemeAttributes();
+        renderStatusPill();
+        renderFloatingBall();
+        if (!settings.display.selectionPopup) {
+          dismissSelectionUi();
+        }
+        if (!settings.dictionary.enabled || !settings.dictionary.wordTrace) {
+          unwrapAllWordTraces(activeCardTraceRef);
+        } else {
+          syncAllWordTraceStyles(settings.dictionary.traceStyle);
+          if (!wasAutoTracing && settings.dictionary.autoTraceWordbook) {
+            void runAutoTraceWordbookOnPage();
+          }
+        }
+        if (dictTraceBtnEl && dictTraceBtnEl.isConnected) {
+          const traceOn = Boolean(settings.dictionary.wordTrace);
+          dictTraceBtnEl.setAttribute('data-active', traceOn ? '1' : '0');
+          dictTraceBtnEl.textContent = traceOn ? '✓ 留痕' : '留痕';
+        }
+        if (!settings.dictionary.enabled || settings.dictionary.triggerMode === 'off') {
+          dismissDictionaryCard();
+        }
+        sendResponse({ ok: true, state: getStateSnapshot() } satisfies ContentCommandAck);
+        return false;
+      }
+
+      if (rawMsg.type === 'WORDBOOK_UPDATED') {
+        latestWordbookTotal = rawMsg.stats.totalCount;
+        if (dictOpenWbBtnEl) {
+          dictOpenWbBtnEl.textContent = `📒 打开单词本 (${latestWordbookTotal}) ↗`;
+        }
+        sendResponse({ ok: true, state: getStateSnapshot() } satisfies ContentCommandAck);
+        return false;
+      }
+
+      return false;
+    });
+  }
+
+  // 2. 页内快捷键 Alt+A 切换翻译 & Esc 关闭词典浮卡
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (dictCardEl) {
+        dismissDictionaryCard();
+      }
+      if (selectionPopoverEl || selectionTriggerEl) {
+        dismissSelectionUi();
+      }
+      return;
+    }
+
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.code !== 'KeyA' && e.key?.toLowerCase() !== 'a') return;
+
+    const target = e.target as HTMLElement | null;
+    if (target) {
+      const tag = target.tagName?.toLowerCase();
+      if (
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        target.isContentEditable
+      ) {
+        return;
+      }
+    }
+
+    e.preventDefault();
+    handleUserToggleTrigger();
+  });
+
+  // 3. 鼠标点词查词监听（支持 click / dblclick / alt-click 三种零干扰触发模式）
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.button !== 0) return;
+      lastPointerDownX = e.clientX;
+      lastPointerDownY = e.clientY;
+      lastPointerDownAt = Date.now();
+    },
+    true,
+  );
+
+  document.addEventListener('click', (e) => {
+    const target = e.target as Element | null;
+    if (target?.closest?.('[data-cf-host]')) return;
+
+    const dictEnabled =
+      settings.dictionary.enabled && settings.dictionary.triggerMode !== 'off';
+    const mode = settings.dictionary.triggerMode;
+
+    if (!dictEnabled || (mode !== 'click' && mode !== 'alt-click')) {
+      if (dictCardEl) dismissDictionaryCard();
+      return;
+    }
+
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) {
+      if (dictCardEl) dismissDictionaryCard();
+      return;
+    }
+
+    if (mode === 'click' && e.altKey) return;
+    if (mode === 'alt-click' && !e.altKey) {
+      if (dictCardEl) dismissDictionaryCard();
+      return;
+    }
+
+    // 检查指针位移 < 5px，过滤拖拽选区操作
+    if (lastPointerDownAt > 0 && Date.now() - lastPointerDownAt < 1500) {
+      const dist = Math.hypot(e.clientX - lastPointerDownX, e.clientY - lastPointerDownY);
+      if (dist >= 5) {
+        return;
+      }
+    }
+
+    // 若当前已有包含空格的多词选区，交由划词精翻处理
+    const selText = window.getSelection?.()?.toString().trim() ?? '';
+    if (selText.length > 0 && (/\s/.test(selText) || selText.length > 48)) {
+      if (dictCardEl) dismissDictionaryCard();
+      return;
+    }
+
+    const hit = hitTestWordAtPoint(e.clientX, e.clientY, target);
+    if (!hit) {
+      if (dictCardEl) dismissDictionaryCard();
+      return;
+    }
+
+    if (mode === 'alt-click') {
+      e.preventDefault();
+    }
+    openDictionaryCardForHit(hit);
+  });
+
+  document.addEventListener('dblclick', (e) => {
+    const target = e.target as Element | null;
+    if (target?.closest?.('[data-cf-host]')) return;
+
+    if (!settings.dictionary.enabled || settings.dictionary.triggerMode !== 'dblclick') {
+      return;
+    }
+    if (e.button !== 0 || e.ctrlKey || e.metaKey) return;
+
+    const hit = hitTestWordAtPoint(e.clientX, e.clientY, target);
+    if (!hit) {
+      if (dictCardEl) dismissDictionaryCard();
+      return;
+    }
+
+    openDictionaryCardForHit(hit);
+  });
+
+  // 4. 鼠标划词上下文快速精翻浮层
+  function openSelectionTranslatePopover(
+    selectedText: string,
+    contextText: string,
+    anchorX: number,
+    anchorY: number,
+  ): void {
+    dismissDictionaryCard();
+    dismissSelectionUi();
+    const host = ensureUiHost();
+
+    const pop = document.createElement('div');
+    pop.className = 'cf-web-selection-popover notranslate';
+    pop.setAttribute('data-cf-host', '1');
+    pop.setAttribute('data-testid', 'cf-web-selection-popover');
+
+    const left = Math.max(12, Math.min(window.innerWidth - 336, anchorX));
+    const top = Math.max(12, Math.min(window.innerHeight - 180, anchorY + 10));
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+
+    const header = document.createElement('div');
+    header.className = 'cf-web-selection-header';
+    const titleSpan = document.createElement('span');
+    titleSpan.textContent = `✦ AI 语境精翻 · ${state.resolvedExpertBadge || '通用'}`;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'cf-web-pill-close';
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      dismissSelectionUi();
+    });
+    header.appendChild(titleSpan);
+    header.appendChild(closeBtn);
+
+    const body = document.createElement('div');
+    body.className = 'cf-web-selection-result';
+    body.setAttribute('data-testid', 'cf-web-selection-result');
+    body.textContent = '正在结合全文语境精翻...';
+
+    pop.appendChild(header);
+    pop.appendChild(body);
+    host.appendChild(pop);
+    selectionPopoverEl = pop;
+
+    void sendRuntimeMessage({
+      type: 'TRANSLATE_SELECTION',
+      text: selectedText,
+      contextText,
+      url: window.location.href,
+      title: document.title,
+      sourceLang: settings.translation.sourceLang,
+      targetLang: settings.translation.targetLang,
+      digest: state.digest,
+    }).then((res) => {
+      if (selectionPopoverEl !== pop || !pop.isConnected) return;
+      if (!res.ok) {
+        body.textContent = res.error.message;
+        return;
+      }
+      titleSpan.textContent = `✦ AI 语境精翻 · ${res.data.resolvedExpertBadge || '通用'}`;
+      body.textContent = res.data.translation;
+      if (res.data.note) {
+        const noteEl = document.createElement('div');
+        noteEl.className = 'cf-web-selection-note';
+        noteEl.textContent = res.data.note;
+        pop.appendChild(noteEl);
+      }
+    });
+  }
+
+  document.addEventListener('mouseup', (e) => {
+    if (!settings.display.selectionPopup) return;
+    const target = e.target as Element | null;
+    if (target?.closest?.('[data-cf-host]')) return;
+    if (
+      target &&
+      (target.tagName?.toLowerCase() === 'input' ||
+        target.tagName?.toLowerCase() === 'textarea' ||
+        (target as HTMLElement).isContentEditable)
+    ) {
+      return;
+    }
+
+    setTimeout(() => {
+      const sel = window.getSelection?.();
+      const rawText = sel?.toString().trim() ?? '';
+      if (rawText.length < 4 || rawText.length > 1200) {
+        if (!target?.closest?.('[data-cf-host]')) {
+          dismissSelectionUi();
+        }
+        return;
+      }
+
+      // 若处于双击查词模式且仅选中单个单词，则由双击词典卡接管，避免两个浮层重叠
+      if (
+        settings.dictionary.enabled &&
+        settings.dictionary.triggerMode === 'dblclick' &&
+        !/\s/.test(rawText) &&
+        dictCardEl
+      ) {
+        dismissSelectionUi();
+        return;
+      }
+
+      let rect: DOMRect | null = null;
+      let contextText = '';
+      try {
+        if (sel && sel.rangeCount > 0) {
+          const range = sel.getRangeAt(0);
+          rect = range.getBoundingClientRect();
+          const containerEl =
+            range.commonAncestorContainer.nodeType === 1
+              ? (range.commonAncestorContainer as Element)
+              : range.commonAncestorContainer.parentElement;
+          const blockParent = containerEl?.closest?.('p, li, blockquote, div, article');
+          if (blockParent) {
+            contextText = extractCleanBlockProseWithoutGloss(blockParent).slice(0, 460);
+          }
+        }
+      } catch {
+        rect = null;
+      }
+
+      const anchorX = rect && (rect.width > 0 || rect.left > 0) ? rect.right - 20 : e.clientX;
+      const anchorY =
+        rect && (rect.height > 0 || rect.bottom > 0) ? rect.bottom + 6 : e.clientY + 10;
+
+      dismissSelectionUi();
+      const host = ensureUiHost();
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cf-web-selection-trigger notranslate';
+      btn.setAttribute('data-cf-host', '1');
+      btn.setAttribute('data-testid', 'cf-web-selection-trigger');
+      btn.textContent = '✦ 精翻';
+      btn.style.left = `${Math.max(8, Math.min(window.innerWidth - 84, anchorX))}px`;
+      btn.style.top = `${Math.max(8, Math.min(window.innerHeight - 40, anchorY))}px`;
+
+      btn.addEventListener('mousedown', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+      });
+      btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openSelectionTranslatePopover(rawText, contextText, anchorX - 60, anchorY);
+      });
+
+      host.appendChild(btn);
+      selectionTriggerEl = btn;
+    }, 16);
+  });
+
+  document.addEventListener('mousedown', (e) => {
+    const target = e.target as Element | null;
+    if (!target?.closest?.('[data-cf-host]')) {
+      dismissSelectionUi();
+    }
+  });
+
+  const syncFullscreenFloatVisibility = (): void => {
+    if (!floatDockEl) return;
+    if (isDocumentFullscreen()) {
+      floatDockEl.setAttribute('data-fullscreen-hidden', '1');
+    } else {
+      floatDockEl.removeAttribute('data-fullscreen-hidden');
+    }
+  };
+  document.addEventListener('fullscreenchange', syncFullscreenFloatVisibility);
+  document.addEventListener('webkitfullscreenchange', syncFullscreenFloatVisibility);
+
+  // 5. 初始化读取配置、生词本计数、挂载右侧悬浮球、并检查域名白名单自动精翻
+  void sendRuntimeMessage({ type: 'GET_SETTINGS' }).then((res) => {
+    if (res.ok) {
+      settings = res.data;
+      state.displayMode = settings.display.mode;
+      state.theme = settings.display.theme;
+      const preview = routeExpertHeuristic({
+        url: window.location.href,
+        title: document.title,
+        configuredExpertId: settings.refine.expertId,
+        customExperts: settings.refine.customExperts,
+      });
+      state.resolvedExpertId = preview.expertId;
+      state.resolvedExpertBadge = preview.badge;
+    }
+
+    renderFloatingBall();
+    void runAutoTraceWordbookOnPage();
+
+    const href = window.location.href;
+    if (
+      !state.active &&
+      isDomainInList(href, settings.translation.autoTranslateDomains) &&
+      !isDomainInList(href, settings.translation.excludedDomains) &&
+      isLlmProfileConfigured(getActiveLlmProfile(settings))
+    ) {
+      activateStartCommand();
+    }
+  });
+
+  void sendRuntimeMessage({ type: 'WORDBOOK_STATS' }).then((res) => {
+    if (res.ok) {
+      latestWordbookTotal = res.data.totalCount;
+    }
+  });
+}
+
+export default defineContentScript({
+  matches: ['https://*/*', 'http://*/*'],
+  runAt: 'document_idle',
+  main() {
+    mountContextFlowWebpageEngine();
+  },
+});

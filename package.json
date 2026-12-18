@@ -1,0 +1,42 @@
+{
+  "name": "contextflow-ai-webpage-refine",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "结合全文语境进行双语网页翻译的 Chrome / Edge 扩展，内置点词词典、原位词义标注与生词本",
+  "scripts": {
+    "postinstall": "wxt prepare",
+    "dev": "wxt",
+    "dev:edge": "wxt -b edge",
+    "build": "wxt build",
+    "build:edge": "wxt build -b edge",
+    "zip": "wxt zip",
+    "prepare:wxt": "wxt prepare",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "idb": "^8.0.2",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@thedutchcoder/postcss-rem-to-px": "^0.0.2",
+    "@types/chrome": "^0.0.312",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@wxt-dev/module-react": "^1.1.5",
+    "autoprefixer": "^10.4.21",
+    "fake-indexeddb": "^6.0.1",
+    "jsdom": "^26.1.0",
+    "playwright": "^1.52.0",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3",
+    "wxt": "0.21.5"
+  }
+}

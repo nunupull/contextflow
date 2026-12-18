@@ -1,0 +1,9 @@
+node_modules/
+.wxt/
+.output/
+dist/
+coverage/
+*.log
+.DS_Store
+tests/e2e/screenshots/
+tests/e2e/artifacts/
