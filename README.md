@@ -7,11 +7,19 @@
 
 <table>
   <tr>
-    <th width="50%">双语正文 · 排版保留 · 原位词义标注</th>
-    <th width="50%">本地生词本 · 阅读原句记录 · 闪卡与导出</th>
+    <th width="50%">翻译前 · 含数学公式与交互选项卡片的原页</th>
+    <th width="50%">翻译后 · 双语对照、公式保留与原位词义标注</th>
   </tr>
   <tr>
-    <td><a href="docs/images/bilingual-reading.png"><img src="docs/images/bilingual-reading.png" alt="长文双语对照界面，保留首字下沉、超链接与引用块，已查生词旁附有简短中文词义标注"></a></td>
+    <td><a href="docs/images/before-stem-cards.png"><img src="docs/images/before-stem-cards.png" alt="翻译前界面：包含行内与独立数学公式、短题干输入框及底部可点击专题选择卡片的英文页面"></a></td>
+    <td><a href="docs/images/after-stem-cards.png"><img src="docs/images/after-stem-cards.png" alt="翻译后界面：完整保留所有数学公式与输入框交互，题干与选项卡片均生成双语对照，已查单词旁带有简短中文词义标注"></a></td>
+  </tr>
+  <tr>
+    <th width="50%">长文阅读 · 单击查词与当前语境释义</th>
+    <th width="50%">本地生词本 · 阅读原句记录、闪卡与多格式导出</th>
+  </tr>
+  <tr>
+    <td><a href="docs/images/click-word-dictionary.png"><img src="docs/images/click-word-dictionary.png" alt="长文双语对照界面中单击单词弹出词典卡，同时显示音标发音、双解词典与结合本文语境的确切词义"></a></td>
     <td><a href="docs/images/wordbook.png"><img src="docs/images/wordbook.png" alt="生词本页面，展示音标发音、本文语境释义、双解词典、阅读原句记录及多格式导出按钮"></a></td>
   </tr>
 </table>
