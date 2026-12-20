@@ -1,6 +1,6 @@
 {
   "name": "contextflow-ai-webpage-refine",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "type": "module",
   "description": "结合全文语境进行双语网页翻译的 Chrome / Edge 扩展，内置点词词典、原位词义标注与生词本",

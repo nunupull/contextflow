@@ -8,9 +8,9 @@
 | --- | --- | --- | --- | --- | --- |
 | CF-001 | 已发布 | 数据正确性 | 不同文章中相同句子因缓存键未包含文档语境指纹而复用旧译文 | `They approached the bank.` 在金融术语（银行）与河流术语（河岸）两篇文章下生成不同缓存键并分别翻译，重读同篇命中缓存（`tests/unit/segment-cache-context.test.ts`） | [v1.0.1](https://github.com/nunupull/contextflow/releases/tag/v1.0.1) |
 | CF-002 | 已发布 | 构建与发布 | 修正 README Node.js 最低版本说明，建立单源版本号校验、GitHub Actions CI 与免构建 Release ZIP | `npm ci` + `typecheck` + `test` + `build` + `verify:release` 在 Node 24 下全绿，产物附 SHA-256 校验 | [v1.0.1](https://github.com/nunupull/contextflow/releases/tag/v1.0.1) |
-| CF-003 | 待验证 | 异常恢复 | 模型接口返回 `429` 或单批超时时，页面未翻译段落缺乏单独的局部点击重试入口 | 模拟单批请求超时，已成功段落保留译文，失败批次可局部重试而无需整页重翻 | 候选 v1.0.2 |
-| CF-004 | 待验证 | 页面兼容 | 收集日常阅读中无限滚动页面（如长评论流、异步分步展开题目）是否存在重复扫描或漏扫边界 | 基于真实复现网页保存最小 HTML 夹具并补充 `block-scanner` 回归测试 | 候选 v1.0.2 |
-| CF-005 | 待验证 | 升级保护 | 为本地生词本（`IndexedDB`）补充跨版本覆盖升级的导入导出与字段向后兼容专项测试 | 旧版种子数据库升级后词条数、原句快照、查词次数与词义留痕全部一致 | 候选 v1.0.2 / v1.2.0 |
+| CF-004 | 已发布 | 页面兼容与阅读交互 | 外刊卡片短标题漏翻、FT Coral 开放 Shadow DOM 懒加载评论区无法翻译、跨段长文划线无法触发精翻、单击查词卡片遮挡正文 | 补齐独立块级 `<a>` 与卡片短标题扫描、开放 `ShadowRoot` 穿透与隔离样式注入、16,000 字符纯净原文跨段划词精翻及侧栏零遮挡紧凑词典卡（`tests/unit/ft-comments-selection-dict.test.ts` + E2E Check 22） | [v1.0.2](https://github.com/nunupull/contextflow/releases/tag/v1.0.2) |
+| CF-003 | 待验证 | 异常恢复 | 模型接口返回 `429` 或单批超时时，页面未翻译段落缺乏单独的局部点击重试入口 | 模拟单批请求超时，已成功段落保留译文，失败批次可局部重试而无需整页重翻 | 候选 v1.0.3 |
+| CF-005 | 待验证 | 升级保护 | 为本地生词本（`IndexedDB`）补充跨版本覆盖升级的导入导出与字段向后兼容专项测试 | 旧版种子数据库升级后词条数、原句快照、查词次数与词义留痕全部一致 | 候选 v1.0.3 / v1.2.0 |
 
 ## 新增用户反馈记录模板
 

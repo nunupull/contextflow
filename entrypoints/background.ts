@@ -448,6 +448,10 @@ export async function handleClientMessage(
       }
 
       case 'TAB_STATE_REPORT': {
+        // 仅主框架（frameId === 0 或未携带 frameId 的单测环境）负责汇总全页状态并同步内嵌评论子框架
+        if (typeof sender?.frameId === 'number' && sender.frameId !== 0) {
+          return okResponse({ ok: true });
+        }
         const tabId = msg.state.tabId ?? sender?.tab?.id;
         const reported: WebpageTranslateState = {
           ...msg.state,
@@ -461,6 +465,27 @@ export async function handleClientMessage(
           updateExtensionBadge(tabId, reported.active);
           if (reported.phase === 'ready' && prev?.phase !== 'ready') {
             await recordParagraphCacheHits(0, true);
+          }
+          // 若用户在页面内通过 Alt+A、侧边「译」按钮或状态胶囊切换了翻译开关/模式，同步广播给同标签页内的评论 iframe 子框架（错误态保留提示胶囊，不触发还原广播）
+          const activeChanged =
+            (!prev || prev.active !== reported.active) && reported.phase !== 'error';
+          const modeChanged =
+            reported.active &&
+            Boolean(
+              prev &&
+                (prev.displayMode !== reported.displayMode || prev.theme !== reported.theme),
+            );
+          if ((activeChanged || modeChanged) && typeof chrome !== 'undefined' && chrome.tabs?.sendMessage) {
+            void chrome.tabs
+              .sendMessage(tabId, {
+                type: 'WEBPAGE_TOGGLE_COMMAND',
+                forceAction: reported.active ? 'start' : 'restore',
+                displayMode: reported.displayMode,
+                theme: reported.theme,
+              } satisfies BackgroundToClientMessage)
+              .catch(() => {
+                // ignore passive frame errors
+              });
           }
         }
         broadcastToExtensionViews({ type: 'TAB_STATE_UPDATED', state: reported });

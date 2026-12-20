@@ -8,6 +8,9 @@
 
 import './style.css';
 import {
+  collectOpenShadowRoots,
+  computeNonOccludingDictCardPosition,
+  extractCleanSelectionText,
   extractConciseWordGloss,
   extractPageSemanticSkeleton,
   extractSurroundingSentence,
@@ -57,6 +60,142 @@ declare global {
 
 const IGNORED_CLICK_ANCESTOR_SELECTOR =
   'a[href], button, input, textarea, select, option, label, summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [contenteditable="true"], pre, code, kbd, samp, video, audio, img, svg, canvas, nav';
+
+/**
+ * 注入到开放 ShadowRoot（如 FT Coral 评论区 #coral_thread.shadowRoot）内部的轻量隔离样式表。
+ * 严格遵守 100% px / em 单位（零 r-e-m）与纯 textContent 挂载（零不安全 DOM 写入）。
+ */
+const SHADOW_ROOT_BILINGUAL_CSS = `
+[data-cf-translated="1"] {
+  -webkit-line-clamp: unset !important;
+  line-clamp: unset !important;
+}
+font.cf-web-trans[data-cf-injected="1"] {
+  display: block;
+  box-sizing: border-box;
+  margin-top: 6px;
+  margin-bottom: 2px;
+  font-size: calc(0.96em * var(--cf-font-scale, 1));
+  line-height: 1.68;
+  font-weight: normal;
+  letter-spacing: 0.01em;
+  color: inherit;
+  opacity: 0.92;
+  word-break: break-word;
+  overflow-wrap: break-word;
+  unicode-bidi: plaintext;
+}
+font.cf-web-trans[data-cf-injected="1"][data-cf-block-theme="classic-line"],
+font.cf-web-trans[data-cf-injected="1"]:not([data-cf-block-theme]) {
+  border-left: 3px solid rgba(14, 165, 233, 0.72);
+  padding-left: 10px;
+}
+font.cf-web-trans[data-cf-injected="1"][data-cf-block-theme="immersive-clean"] {
+  border: none;
+  padding-left: 0px;
+}
+font.cf-web-trans[data-cf-injected="1"][data-cf-block-theme="dashed-underline"] {
+  border-left: none;
+  padding-left: 0px;
+  padding-bottom: 3px;
+  border-bottom: 1px dashed rgba(14, 165, 233, 0.48);
+}
+font.cf-web-trans[data-cf-injected="1"][data-cf-block-theme="learning-blur"] {
+  border-left: 3px solid rgba(20, 184, 166, 0.55);
+  padding-left: 10px;
+  filter: blur(5px);
+  opacity: 0.72;
+  cursor: pointer;
+}
+font.cf-web-trans[data-cf-injected="1"][data-cf-block-theme="learning-blur"]:hover {
+  filter: blur(0px);
+  opacity: 0.96;
+}
+[data-cf-translated="1"][data-cf-block-mode="translation-only"] {
+  font-size: 0px !important;
+  line-height: 0 !important;
+  color: transparent !important;
+}
+[data-cf-translated="1"][data-cf-block-mode="translation-only"] > :not(.cf-web-trans),
+[data-cf-translated="1"][data-cf-block-mode="translation-only"] .cf-word-trace[data-cf-trace="1"] {
+  display: none !important;
+}
+[data-cf-translated="1"][data-cf-block-mode="translation-only"] > font.cf-web-trans[data-cf-injected="1"] {
+  font-size: calc(var(--cf-host-fs, 16px) * var(--cf-font-scale, 1)) !important;
+  line-height: var(--cf-host-lh, 1.68) !important;
+  color: var(--cf-host-color, #1e293b) !important;
+  margin-top: 0px !important;
+  border: none !important;
+  padding-left: 0px !important;
+  filter: none !important;
+  opacity: 1 !important;
+}
+font.cf-web-trans[data-cf-injected="1"] a {
+  color: #0284c7;
+  text-decoration: underline;
+}
+.cf-word-trace[data-cf-trace="1"] {
+  display: inline;
+  border-bottom: 1.5px dashed rgba(14, 165, 233, 0.65);
+  padding-bottom: 1px;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.cf-word-gloss[data-cf-gloss="1"] {
+  display: inline-block;
+  box-sizing: border-box;
+  margin: 0px 2px 0px 3px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.76em;
+  line-height: 1.3;
+  font-weight: 500;
+  font-style: normal;
+  user-select: none;
+  -webkit-user-select: none;
+  white-space: nowrap;
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.12);
+  border: 1px solid rgba(14, 165, 233, 0.28);
+}
+.cf-word-trace[data-cf-trace="1"][data-cf-surface="dark"] > .cf-word-gloss[data-cf-gloss="1"] {
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+}
+`;
+
+function ensureShadowRootBilingualStyle(nodeInTree: Node): void {
+  const root = nodeInTree.getRootNode?.();
+  if (!root || root === document || typeof (root as ShadowRoot).host === 'undefined') {
+    return;
+  }
+  const sr = root as ShadowRoot;
+  if (sr.querySelector('style[data-cf-shadow-style="1"]')) {
+    return;
+  }
+  const styleEl = document.createElement('style');
+  styleEl.setAttribute('data-cf-shadow-style', '1');
+  styleEl.textContent = SHADOW_ROOT_BILINGUAL_CSS;
+  sr.appendChild(styleEl);
+}
+
+function getComposedEventElement(e: Event): Element | null {
+  const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+  for (const item of path) {
+    if (item && typeof (item as Node).nodeType === 'number') {
+      if ((item as Node).nodeType === 1) {
+        return item as Element;
+      }
+      if ((item as Node).parentElement) {
+        return (item as Node).parentElement;
+      }
+    }
+  }
+  const raw = e.target as Node | null;
+  if (!raw) return null;
+  return raw.nodeType === 1 ? (raw as Element) : raw.parentElement;
+}
 
 interface CaretPointHit {
   textNode: Text;
@@ -225,6 +364,7 @@ function applyOrUpdateWordTrace(params: {
   wordTextNode.parentNode?.insertBefore(traceEl, wordTextNode);
   traceEl.appendChild(wordTextNode);
   traceEl.appendChild(glossEl);
+  ensureShadowRootBilingualStyle(traceEl);
 
   params.range.setStart(wordTextNode, 0);
   params.range.setEnd(wordTextNode, wordTextNode.data.length);
@@ -317,30 +457,59 @@ function setNonDestructiveWordHighlight(range: Range | null): void {
   }
 }
 
-function resolveCaretAtPoint(clientX: number, clientY: number): CaretPointHit | null {
-  const docAny = document as Document & {
+function resolveCaretAtPoint(
+  clientX: number,
+  clientY: number,
+  preferredRoot?: Document | ShadowRoot,
+): CaretPointHit | null {
+  type CaretLookupRoot = {
     caretPositionFromPoint?: (
       x: number,
       y: number,
     ) => { offsetNode: Node | null; offset: number } | null;
+    caretRangeFromPoint?: (x: number, y: number) => Range | null;
   };
 
-  let node: Node | null = null;
-  let offset = 0;
+  const tryLookupOnRoot = (root: CaretLookupRoot): { node: Node | null; offset: number } => {
+    let node: Node | null = null;
+    let offset = 0;
 
-  if (typeof docAny.caretPositionFromPoint === 'function') {
-    const pos = docAny.caretPositionFromPoint(clientX, clientY);
-    if (pos?.offsetNode) {
-      node = pos.offsetNode;
-      offset = pos.offset;
+    if (typeof root.caretPositionFromPoint === 'function') {
+      const pos = root.caretPositionFromPoint(clientX, clientY);
+      if (pos?.offsetNode) {
+        node = pos.offsetNode;
+        offset = pos.offset;
+      }
     }
+
+    if (!node && typeof root.caretRangeFromPoint === 'function') {
+      const range = root.caretRangeFromPoint(clientX, clientY);
+      if (range?.startContainer) {
+        node = range.startContainer;
+        offset = range.startOffset;
+      }
+    }
+
+    return { node, offset };
+  };
+
+  let { node, offset } =
+    preferredRoot && preferredRoot !== document
+      ? tryLookupOnRoot(preferredRoot as unknown as CaretLookupRoot)
+      : { node: null, offset: 0 };
+
+  if (!node) {
+    const docHit = tryLookupOnRoot(document as unknown as CaretLookupRoot);
+    node = docHit.node;
+    offset = docHit.offset;
   }
 
-  if (!node && typeof document.caretRangeFromPoint === 'function') {
-    const range = document.caretRangeFromPoint(clientX, clientY);
-    if (range?.startContainer) {
-      node = range.startContainer;
-      offset = range.startOffset;
+  // 若外层 document 命中了挂载开放 ShadowRoot 的宿主节点，继续穿透到其内部定位真实文本节点
+  if (node && node.nodeType === 1 && (node as Element).shadowRoot) {
+    const innerHit = tryLookupOnRoot((node as Element).shadowRoot as unknown as CaretLookupRoot);
+    if (innerHit.node) {
+      node = innerHit.node;
+      offset = innerHit.offset;
     }
   }
 
@@ -486,11 +655,20 @@ export function mountContextFlowWebpageEngine(): void {
   }
   window.__CONTEXTFLOW_WEB_MOUNTED__ = true;
 
+  const isSubframe = (() => {
+    try {
+      return Boolean(window.top && window.self !== window.top);
+    } catch {
+      return true;
+    }
+  })();
+
   let settings: WebRefineSettings = createDefaultSettings();
   let runEpoch = 0;
   let activeAbortController: AbortController | null = null;
   let mutationObserver: MutationObserver | null = null;
   let mutationTimer: ReturnType<typeof setTimeout> | null = null;
+  let cleanupDynamicScrollListener: (() => void) | null = null;
 
   const translatedElements = new Set<HTMLElement>();
   const memoryBlockTranslations = new Map<string, string>();
@@ -543,6 +721,10 @@ export function mountContextFlowWebpageEngine(): void {
   let activeAudioEl: HTMLAudioElement | null = null;
   let latestWordbookTotal = 0;
 
+  function getAllSearchRoots(): Array<Document | ShadowRoot> {
+    return [document, ...collectOpenShadowRoots(document)];
+  }
+
   function unwrapAllWordTraces(
     activeRef?: { el: HTMLElement | null; range: Range | null } | null,
   ): void {
@@ -550,16 +732,20 @@ export function mountContextFlowWebpageEngine(): void {
       unwrapWordTrace(activeRef.el, activeRef.range);
       activeRef.el = null;
     }
-    const allTraces = document.querySelectorAll('[data-cf-trace="1"]');
-    for (let i = 0; i < allTraces.length; i++) {
-      unwrapWordTrace(allTraces[i]);
+    for (const root of getAllSearchRoots()) {
+      const allTraces = root.querySelectorAll('[data-cf-trace="1"]');
+      for (let i = 0; i < allTraces.length; i++) {
+        unwrapWordTrace(allTraces[i]);
+      }
     }
   }
 
   function syncAllWordTraceStyles(nextStyle: WordTraceStyle): void {
-    const allTraces = document.querySelectorAll('[data-cf-trace="1"]');
-    for (let i = 0; i < allTraces.length; i++) {
-      allTraces[i].setAttribute('data-cf-trace-style', nextStyle);
+    for (const root of getAllSearchRoots()) {
+      const allTraces = root.querySelectorAll('[data-cf-trace="1"]');
+      for (let i = 0; i < allTraces.length; i++) {
+        allTraces[i].setAttribute('data-cf-trace-style', nextStyle);
+      }
     }
   }
 
@@ -743,6 +929,7 @@ export function mountContextFlowWebpageEngine(): void {
   }
 
   function reportStateToBackground(): void {
+    if (isSubframe) return;
     void sendRuntimeMessage({
       type: 'TAB_STATE_REPORT',
       state: getStateSnapshot(),
@@ -752,17 +939,35 @@ export function mountContextFlowWebpageEngine(): void {
   function applyDocumentThemeAttributes(): void {
     const root = document.documentElement;
     if (!root) return;
+    const effectiveTheme = state.theme ?? settings.display.theme;
+    const fontScaleStr = String((settings.display.fontScalePercent || 100) / 100);
     if (state.active) {
       root.setAttribute('data-cf-mode', state.displayMode);
-      root.setAttribute('data-cf-theme', state.theme ?? settings.display.theme);
+      root.setAttribute('data-cf-theme', effectiveTheme);
     } else {
       root.removeAttribute('data-cf-mode');
       root.removeAttribute('data-cf-theme');
     }
-    root.style.setProperty(
-      '--cf-font-scale',
-      String((settings.display.fontScalePercent || 100) / 100),
-    );
+    root.style.setProperty('--cf-font-scale', fontScaleStr);
+
+    // 同步开放 ShadowRoot（如 FT Coral 评论区）内部的模式与主题属性
+    for (const sr of collectOpenShadowRoots(document)) {
+      if (sr.host instanceof HTMLElement) {
+        sr.host.style.setProperty('--cf-font-scale', fontScaleStr);
+      }
+      const shadowBlocks = sr.querySelectorAll('[data-cf-translated="1"]');
+      for (let i = 0; i < shadowBlocks.length; i++) {
+        if (state.active) {
+          shadowBlocks[i].setAttribute('data-cf-block-mode', state.displayMode);
+        } else {
+          shadowBlocks[i].removeAttribute('data-cf-block-mode');
+        }
+      }
+      const shadowTrans = sr.querySelectorAll('font.cf-web-trans[data-cf-injected="1"]');
+      for (let i = 0; i < shadowTrans.length; i++) {
+        shadowTrans[i].setAttribute('data-cf-block-theme', effectiveTheme);
+      }
+    }
   }
 
   function clearStatusPillTimers(): void {
@@ -789,6 +994,7 @@ export function mountContextFlowWebpageEngine(): void {
   }
 
   function renderStatusPill(): void {
+    if (isSubframe) return;
     if (!state.active && state.phase !== 'error') {
       clearStatusPillTimers();
       lastRenderedPhase = 'idle';
@@ -982,6 +1188,7 @@ export function mountContextFlowWebpageEngine(): void {
   }
 
   function renderFloatingBall(): void {
+    if (isSubframe) return;
     if (!settings.display.floatingBall) {
       if (floatDockEl) {
         floatDockEl.remove();
@@ -1161,6 +1368,11 @@ export function mountContextFlowWebpageEngine(): void {
     dictTraceBtnEl = null;
     activeCardTraceRef = null;
     if (dictCardEl) {
+      const cleanupScroll = (dictCardEl as HTMLDivElement & { __cfCleanupScroll?: () => void })
+        .__cfCleanupScroll;
+      if (typeof cleanupScroll === 'function') {
+        cleanupScroll();
+      }
       dictCardEl.remove();
       dictCardEl = null;
     }
@@ -1210,8 +1422,14 @@ export function mountContextFlowWebpageEngine(): void {
     }
 
     transEl.appendChild(fragment);
+    const effectiveTheme = state.theme ?? settings.display.theme;
+    transEl.setAttribute('data-cf-block-theme', effectiveTheme);
     el.setAttribute('data-cf-translated', '1');
     el.setAttribute('data-cf-block-id', block.id);
+    if (el.getRootNode?.() !== document) {
+      ensureShadowRootBilingualStyle(el);
+      el.setAttribute('data-cf-block-mode', state.displayMode);
+    }
     el.appendChild(transEl);
     translatedElements.add(el);
   }
@@ -1225,6 +1443,10 @@ export function mountContextFlowWebpageEngine(): void {
       mutationObserver.disconnect();
       mutationObserver = null;
     }
+    if (cleanupDynamicScrollListener) {
+      cleanupDynamicScrollListener();
+      cleanupDynamicScrollListener = null;
+    }
   }
 
   function restoreOriginalDom(): void {
@@ -1235,15 +1457,25 @@ export function mountContextFlowWebpageEngine(): void {
     }
     stopMutationWatcher();
 
-    const injectedNodes = document.querySelectorAll('[data-cf-injected="1"]');
-    for (let i = 0; i < injectedNodes.length; i++) {
-      injectedNodes[i].remove();
-    }
+    for (const root of getAllSearchRoots()) {
+      const injectedNodes = root.querySelectorAll('[data-cf-injected="1"]');
+      for (let i = 0; i < injectedNodes.length; i++) {
+        injectedNodes[i].remove();
+      }
 
-    const markedBlocks = document.querySelectorAll('[data-cf-translated]');
-    for (let i = 0; i < markedBlocks.length; i++) {
-      markedBlocks[i].removeAttribute('data-cf-translated');
-      markedBlocks[i].removeAttribute('data-cf-block-id');
+      const markedBlocks = root.querySelectorAll('[data-cf-translated]');
+      for (let i = 0; i < markedBlocks.length; i++) {
+        markedBlocks[i].removeAttribute('data-cf-translated');
+        markedBlocks[i].removeAttribute('data-cf-block-id');
+        markedBlocks[i].removeAttribute('data-cf-block-mode');
+      }
+
+      if (root !== document) {
+        const shadowStyles = root.querySelectorAll('style[data-cf-shadow-style="1"]');
+        for (let i = 0; i < shadowStyles.length; i++) {
+          shadowStyles[i].remove();
+        }
+      }
     }
     unwrapOrphanInlineProseRuns(document);
     translatedElements.clear();
@@ -1392,6 +1624,56 @@ export function mountContextFlowWebpageEngine(): void {
     stopMutationWatcher();
     if (!document.body || typeof MutationObserver === 'undefined') return;
 
+    const observedShadowRoots = new WeakSet<ShadowRoot>();
+    const observeOptions: MutationObserverInit = {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['style', 'class', 'hidden'],
+    };
+
+    const attachNewShadowRoots = (): boolean => {
+      if (!mutationObserver) return false;
+      let attachedNew = false;
+      for (const sr of collectOpenShadowRoots(document)) {
+        if (!observedShadowRoots.has(sr)) {
+          observedShadowRoots.add(sr);
+          mutationObserver.observe(sr, observeOptions);
+          attachedNew = true;
+        }
+      }
+      return attachedNew;
+    };
+
+    const scheduleIncrementalRescan = (delayMs = 160): void => {
+      if (mutationTimer !== null) clearTimeout(mutationTimer);
+      mutationTimer = setTimeout(() => {
+        mutationTimer = null;
+        if (!state.active || epoch !== runEpoch || !activeAbortController) return;
+        attachNewShadowRoots();
+        wrapOrphanInlineProseRuns(document);
+        const freshBlocks = scanTranslatableBlocks(document, {
+          targetLang: settings.translation.targetLang,
+        }).filter((b) => !b.element.hasAttribute('data-cf-translated'));
+        if (freshBlocks.length === 0) return;
+        const orderedFresh = prioritizeViewportBlocks(freshBlocks);
+        state.totalBlocks += orderedFresh.length;
+        state.phase = 'translating';
+        renderStatusPill();
+        void translateBlockQueue(orderedFresh, epoch, digest, activeAbortController.signal)
+          .then(() => {
+            if (epoch === runEpoch && state.active) {
+              state.phase = 'ready';
+              renderStatusPill();
+              reportStateToBackground();
+            }
+          })
+          .catch(() => {
+            // keep already-translated blocks intact on incremental scroll error
+          });
+      }, delayMs);
+    };
+
     mutationObserver = new MutationObserver((mutations) => {
       if (!state.active || epoch !== runEpoch) return;
       let hasExternalAddition = false;
@@ -1421,6 +1703,7 @@ export function mountContextFlowWebpageEngine(): void {
             el.hasAttribute?.('data-cf-trace') ||
             el.hasAttribute?.('data-cf-gloss') ||
             el.hasAttribute?.('data-cf-prose-group') ||
+            el.hasAttribute?.('data-cf-shadow-style') ||
             el.closest?.(
               '[data-cf-host], [data-cf-injected], [data-cf-trace], [data-cf-gloss], [data-cf-prose-group]',
             )
@@ -1434,37 +1717,38 @@ export function mountContextFlowWebpageEngine(): void {
       }
 
       if (!hasExternalAddition) return;
-      if (mutationTimer !== null) clearTimeout(mutationTimer);
-      mutationTimer = setTimeout(() => {
-        if (!state.active || epoch !== runEpoch || !activeAbortController) return;
-        wrapOrphanInlineProseRuns(document);
-        const freshBlocks = scanTranslatableBlocks(document, {
-          targetLang: settings.translation.targetLang,
-        }).filter((b) => !b.element.hasAttribute('data-cf-translated'));
-        if (freshBlocks.length === 0) return;
-        state.totalBlocks += freshBlocks.length;
-        state.phase = 'translating';
-        renderStatusPill();
-        void translateBlockQueue(freshBlocks, epoch, digest, activeAbortController.signal)
-          .then(() => {
-            if (epoch === runEpoch && state.active) {
-              state.phase = 'ready';
-              renderStatusPill();
-              reportStateToBackground();
-            }
-          })
-          .catch(() => {
-            // keep already-translated blocks intact on incremental scroll error
-          });
-      }, 160);
+      scheduleIncrementalRescan(160);
     });
 
-    mutationObserver.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['style', 'class', 'hidden'],
-    });
+    mutationObserver.observe(document.body, observeOptions);
+    attachNewShadowRoots();
+
+    // 针对滚动到底部才懒挂载 el.attachShadow({ mode: 'open' }) 的评论组件（如 FT Coral Talk，attachShadow 本身不触发外层 DOM MutationObserver）
+    let scrollThrottleTimer: ReturnType<typeof setTimeout> | null = null;
+    const onScrollOrCommentExpand = (): void => {
+      if (!state.active || epoch !== runEpoch) return;
+      if (scrollThrottleTimer !== null) return;
+      scrollThrottleTimer = setTimeout(() => {
+        scrollThrottleTimer = null;
+        if (!state.active || epoch !== runEpoch) return;
+        if (attachNewShadowRoots()) {
+          scheduleIncrementalRescan(80);
+        } else {
+          scheduleIncrementalRescan(240);
+        }
+      }, 260);
+    };
+
+    window.addEventListener('scroll', onScrollOrCommentExpand, { passive: true });
+    document.addEventListener('click', onScrollOrCommentExpand, { passive: true });
+    cleanupDynamicScrollListener = () => {
+      if (scrollThrottleTimer !== null) {
+        clearTimeout(scrollThrottleTimer);
+        scrollThrottleTimer = null;
+      }
+      window.removeEventListener('scroll', onScrollOrCommentExpand);
+      document.removeEventListener('click', onScrollOrCommentExpand);
+    };
   }
 
   async function startWebpageTranslation(epoch: number): Promise<void> {
@@ -1509,6 +1793,7 @@ export function mountContextFlowWebpageEngine(): void {
         state.translatedBlocks = 0;
         renderStatusPill();
         reportStateToBackground();
+        startDynamicDomMutationWatcher(epoch, undefined);
         return;
       }
 
@@ -1611,6 +1896,8 @@ export function mountContextFlowWebpageEngine(): void {
     displayMode?: WebpageDisplayMode,
     theme?: WebpageThemePreset,
   ): WebpageTranslateState {
+    const prevMode = state.displayMode;
+    const prevTheme = state.theme;
     if (displayMode) {
       state.displayMode = displayMode;
       settings.display.mode = displayMode;
@@ -1620,12 +1907,17 @@ export function mountContextFlowWebpageEngine(): void {
       settings.display.theme = theme;
     }
 
-    // 若当前已在运行或已完成，且只是切换模式/主题，则毫秒级无感刷新样式即可！
-    if (state.active && (state.phase === 'ready' || state.phase === 'translating')) {
+    // 若当前已在分析、翻译中或已完成，且只是切换模式/主题或收到后台广播同步，则毫秒级无感刷新样式即可！
+    if (
+      state.active &&
+      (state.phase === 'analyzing' || state.phase === 'translating' || state.phase === 'ready')
+    ) {
       applyDocumentThemeAttributes();
       renderStatusPill();
       renderFloatingBall();
-      reportStateToBackground();
+      if (state.displayMode !== prevMode || state.theme !== prevTheme) {
+        reportStateToBackground();
+      }
       return getStateSnapshot();
     }
 
@@ -1718,7 +2010,13 @@ export function mountContextFlowWebpageEngine(): void {
       targetEl.closest?.('font.cf-web-trans[data-cf-injected="1"]'),
     );
 
-    const caret = resolveCaretAtPoint(clientX, clientY);
+    const targetRoot = targetEl.getRootNode?.();
+    const preferredRoot =
+      targetRoot && (targetRoot === document || typeof (targetRoot as ShadowRoot).host !== 'undefined')
+        ? (targetRoot as Document | ShadowRoot)
+        : undefined;
+
+    const caret = resolveCaretAtPoint(clientX, clientY, preferredRoot);
     if (!caret) return null;
 
     const { textNode, offset } = caret;
@@ -1820,24 +2118,28 @@ export function mountContextFlowWebpageEngine(): void {
     };
   }
 
-  function clampDictionaryCardPosition(card: HTMLDivElement, wordRect: DOMRect): void {
+  function clampDictionaryCardPosition(
+    card: HTMLDivElement,
+    wordRect: DOMRect,
+    proseColumnRect?: DOMRect | null,
+  ): void {
     const vw = window.innerWidth || 1280;
     const vh = window.innerHeight || 800;
-    const cardWidth = Math.min(356, vw - 24);
-    const measuredHeight = card.getBoundingClientRect().height || 260;
+    const cardWidth = Math.min(304, vw - 24);
+    const measuredHeight = card.getBoundingClientRect().height || 205;
 
-    let left = Math.round(wordRect.left + wordRect.width / 2 - cardWidth / 2);
-    left = Math.max(12, Math.min(vw - cardWidth - 12, left));
+    const pos = computeNonOccludingDictCardPosition({
+      wordRect,
+      proseColumnRect: proseColumnRect ?? null,
+      cardWidth,
+      cardHeight: measuredHeight,
+      viewportWidth: vw,
+      viewportHeight: vh,
+    });
 
-    let top = Math.round(wordRect.bottom + 8);
-    if (top + measuredHeight > vh - 12 && wordRect.top - 8 - measuredHeight >= 12) {
-      top = Math.round(wordRect.top - 8 - measuredHeight);
-    } else if (top + measuredHeight > vh - 12) {
-      top = Math.max(12, vh - Math.round(measuredHeight) - 12);
-    }
-
-    card.style.left = `${left}px`;
-    card.style.top = `${top}px`;
+    card.style.left = `${pos.left}px`;
+    card.style.top = `${pos.top}px`;
+    card.setAttribute('data-placement', pos.placement);
   }
 
   async function playDictionaryAudio(
@@ -1951,6 +2253,36 @@ export function mountContextFlowWebpageEngine(): void {
     card.setAttribute('data-cf-host', '1');
     card.setAttribute('data-testid', 'cf-web-dict-card');
     card.setAttribute('data-word', hit.word);
+    card.setAttribute('data-expanded', '0');
+
+    let cardUserDragged = false;
+    const getProseColumnRect = (): DOMRect | null => {
+      const startNode = hit.wordRange.startContainer;
+      const baseEl =
+        startNode.nodeType === 1 ? (startNode as Element) : startNode.parentElement;
+      const proseBlock = baseEl?.closest?.(
+        'p, li, blockquote, h1, h2, h3, h4, h5, h6, dd, td, .coral-comment-body',
+      );
+      if (!proseBlock) return null;
+      const rect = proseBlock.getBoundingClientRect();
+      return rect.width > 0 || rect.height > 0 ? rect : null;
+    };
+    const repositionCardIfAuto = (): void => {
+      if (!cardUserDragged) {
+        clampDictionaryCardPosition(card, hit.wordRect, getProseColumnRect());
+      }
+    };
+
+    const openedScrollY = window.scrollY || 0;
+    const onWindowScrollDismiss = (): void => {
+      if (Math.abs((window.scrollY || 0) - openedScrollY) > 84) {
+        dismissDictionaryCard();
+      }
+    };
+    window.addEventListener('scroll', onWindowScrollDismiss, { passive: true });
+    (card as HTMLDivElement & { __cfCleanupScroll?: () => void }).__cfCleanupScroll = () => {
+      window.removeEventListener('scroll', onWindowScrollDismiss);
+    };
 
     let currentEntry: DictionaryEntry = {
       word: hit.word,
@@ -2095,6 +2427,55 @@ export function mountContextFlowWebpageEngine(): void {
     header.appendChild(headWrap);
     header.appendChild(headerActions);
 
+    // 允许读者按住词典标题栏自由拖拽到任意不挡视线的位置
+    let headerDragging = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let dragStartLeft = 0;
+    let dragStartTop = 0;
+    header.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0) return;
+      const evtEl = ev.target as Element | null;
+      if (evtEl?.closest?.('button')) return;
+      headerDragging = true;
+      dragStartX = ev.clientX;
+      dragStartY = ev.clientY;
+      const rect = card.getBoundingClientRect();
+      dragStartLeft = rect.left;
+      dragStartTop = rect.top;
+      card.setAttribute('data-dragging', '1');
+      try {
+        header.setPointerCapture(ev.pointerId);
+      } catch {
+        // ignore synthetic events
+      }
+    });
+    header.addEventListener('pointermove', (ev) => {
+      if (!headerDragging) return;
+      const dx = ev.clientX - dragStartX;
+      const dy = ev.clientY - dragStartY;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+        cardUserDragged = true;
+      }
+      const rect = card.getBoundingClientRect();
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 800;
+      const nextLeft = Math.max(8, Math.min(vw - rect.width - 8, Math.round(dragStartLeft + dx)));
+      const nextTop = Math.max(8, Math.min(vh - Math.min(rect.height, 80) - 8, Math.round(dragStartTop + dy)));
+      card.style.left = `${nextLeft}px`;
+      card.style.top = `${nextTop}px`;
+    });
+    header.addEventListener('pointerup', (ev) => {
+      if (!headerDragging) return;
+      headerDragging = false;
+      card.removeAttribute('data-dragging');
+      try {
+        header.releasePointerCapture(ev.pointerId);
+      } catch {
+        // ignore
+      }
+    });
+
     // 2. Phonetics & Audio Row
     const phoneticsRow = document.createElement('div');
     phoneticsRow.className = 'cf-dict-phonetics-row';
@@ -2155,10 +2536,25 @@ export function mountContextFlowWebpageEngine(): void {
     const examplesContainer = document.createElement('div');
     examplesContainer.className = 'cf-dict-examples-section';
     examplesContainer.setAttribute('data-testid', 'cf-dict-examples');
-    examplesContainer.style.display = 'none';
+    examplesContainer.setAttribute('data-has-examples', '0');
+
+    const expandBtn = document.createElement('button');
+    expandBtn.type = 'button';
+    expandBtn.className = 'cf-dict-expand-btn';
+    expandBtn.setAttribute('data-testid', 'cf-dict-expand-btn');
+    expandBtn.setAttribute('data-has-extra', '0');
+    expandBtn.textContent = '展开英解与例句 ▾';
+    expandBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const nextExpanded = card.getAttribute('data-expanded') === '1' ? '0' : '1';
+      card.setAttribute('data-expanded', nextExpanded);
+      expandBtn.textContent = nextExpanded === '1' ? '收起详释 ▴' : '展开英解与例句 ▾';
+      repositionCardIfAuto();
+    });
 
     body.appendChild(aiBannerEl);
     body.appendChild(meaningsContainer);
+    body.appendChild(expandBtn);
     body.appendChild(examplesContainer);
 
     // 4. Footer
@@ -2280,7 +2676,7 @@ export function mountContextFlowWebpageEngine(): void {
     card.appendChild(footer);
     host.appendChild(card);
     dictCardEl = card;
-    clampDictionaryCardPosition(card, hit.wordRect);
+    repositionCardIfAuto();
 
     const renderEntryIntoCard = (entry: DictionaryEntry, isFinalStage: boolean) => {
       currentEntry = entry;
@@ -2406,7 +2802,7 @@ export function mountContextFlowWebpageEngine(): void {
       }
 
       if (entry.examples && entry.examples.length > 0) {
-        examplesContainer.style.display = 'flex';
+        examplesContainer.setAttribute('data-has-examples', '1');
         const secTitle = document.createElement('div');
         secTitle.className = 'cf-dict-section-title';
         secTitle.textContent = '权威双语例句';
@@ -2445,10 +2841,18 @@ export function mountContextFlowWebpageEngine(): void {
           examplesContainer.appendChild(exItem);
         }
       } else {
-        examplesContainer.style.display = 'none';
+        examplesContainer.setAttribute('data-has-examples', '0');
       }
 
-      clampDictionaryCardPosition(card, hit.wordRect);
+      const hasExtraDetails =
+        entry.meanings.length > 2 ||
+        entry.meanings.some((m) => Boolean(m.defEn && m.defEn !== m.defZh)) ||
+        Boolean(entry.wordForms && entry.wordForms.length > 0) ||
+        Boolean(entry.etymology) ||
+        Boolean(entry.examples && entry.examples.length > 0);
+      expandBtn.setAttribute('data-has-extra', hasExtraDetails ? '1' : '0');
+
+      repositionCardIfAuto();
     };
 
     // Stage 1: 'fast' (< 100ms 秒出本地缓存或有道柯林斯权威双解)
@@ -2567,6 +2971,9 @@ export function mountContextFlowWebpageEngine(): void {
       }
 
       if (rawMsg.type === 'PING_CONTENT_SCRIPT') {
+        if (isSubframe) {
+          return false;
+        }
         const ack: ContentCommandAck = { ok: true, state: getStateSnapshot() };
         sendResponse(ack);
         return false;
@@ -2575,13 +2982,19 @@ export function mountContextFlowWebpageEngine(): void {
       if (rawMsg.type === 'WEBPAGE_TOGGLE_COMMAND') {
         const action = rawMsg.forceAction ?? (state.active ? 'restore' : 'start');
         if (action === 'restore') {
-          restoreOriginalDom();
-          reportStateToBackground();
-          sendResponse({ ok: true, state: getStateSnapshot() } satisfies ContentCommandAck);
+          if (state.active) {
+            restoreOriginalDom();
+            reportStateToBackground();
+          }
+          if (!isSubframe) {
+            sendResponse({ ok: true, state: getStateSnapshot() } satisfies ContentCommandAck);
+          }
           return false;
         }
         const nextSnap = activateStartCommand(rawMsg.displayMode, rawMsg.theme);
-        sendResponse({ ok: true, state: nextSnap } satisfies ContentCommandAck);
+        if (!isSubframe) {
+          sendResponse({ ok: true, state: nextSnap } satisfies ContentCommandAck);
+        }
         return false;
       }
 
@@ -2687,7 +3100,7 @@ export function mountContextFlowWebpageEngine(): void {
   );
 
   document.addEventListener('click', (e) => {
-    const target = e.target as Element | null;
+    const target = getComposedEventElement(e);
     if (target?.closest?.('[data-cf-host]')) return;
 
     const dictEnabled =
@@ -2738,7 +3151,7 @@ export function mountContextFlowWebpageEngine(): void {
   });
 
   document.addEventListener('dblclick', (e) => {
-    const target = e.target as Element | null;
+    const target = getComposedEventElement(e);
     if (target?.closest?.('[data-cf-host]')) return;
 
     if (!settings.dictionary.enabled || settings.dictionary.triggerMode !== 'dblclick') {
@@ -2755,7 +3168,7 @@ export function mountContextFlowWebpageEngine(): void {
     openDictionaryCardForHit(hit);
   });
 
-  // 4. 鼠标划词上下文快速精翻浮层
+  // 4. 鼠标划词上下文快速精翻浮层（支持超长多段划线、已翻双语页纯净原文剥离、滚动预览与一键复制）
   function openSelectionTranslatePopover(
     selectedText: string,
     contextText: string,
@@ -2766,13 +3179,27 @@ export function mountContextFlowWebpageEngine(): void {
     dismissSelectionUi();
     const host = ensureUiHost();
 
+    const isLongPassage = selectedText.length > 220 || selectedText.includes('\n');
+    const popWidth = isLongPassage ? 440 : 336;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+
     const pop = document.createElement('div');
     pop.className = 'cf-web-selection-popover notranslate';
     pop.setAttribute('data-cf-host', '1');
     pop.setAttribute('data-testid', 'cf-web-selection-popover');
+    if (isLongPassage) {
+      pop.setAttribute('data-long', '1');
+    }
 
-    const left = Math.max(12, Math.min(window.innerWidth - 336, anchorX));
-    const top = Math.max(12, Math.min(window.innerHeight - 180, anchorY + 10));
+    const estHeight = isLongPassage ? 340 : 180;
+    const left = Math.max(12, Math.min(vw - Math.min(popWidth, vw - 24) - 12, Math.round(anchorX)));
+    let top = Math.round(anchorY + 10);
+    if (top + estHeight > vh - 12 && anchorY - estHeight - 10 >= 12) {
+      top = Math.round(anchorY - estHeight - 10);
+    } else {
+      top = Math.max(12, Math.min(vh - Math.min(estHeight, vh - 24) - 12, top));
+    }
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;
 
@@ -2780,6 +3207,33 @@ export function mountContextFlowWebpageEngine(): void {
     header.className = 'cf-web-selection-header';
     const titleSpan = document.createElement('span');
     titleSpan.textContent = `✦ AI 语境精翻 · ${state.resolvedExpertBadge || '通用'}`;
+
+    const headerActions = document.createElement('div');
+    headerActions.className = 'cf-web-selection-actions';
+
+    let latestTranslationText = '';
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'cf-web-selection-copy';
+    copyBtn.setAttribute('data-testid', 'cf-web-selection-copy');
+    copyBtn.textContent = '复制';
+    copyBtn.style.display = 'none';
+    copyBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (!latestTranslationText) return;
+      void navigator.clipboard?.writeText?.(latestTranslationText).then(
+        () => {
+          copyBtn.textContent = '已复制';
+          setTimeout(() => {
+            if (copyBtn.isConnected) copyBtn.textContent = '复制';
+          }, 1400);
+        },
+        () => {
+          // ignore clipboard permission restrictions
+        },
+      );
+    });
+
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'cf-web-pill-close';
@@ -2788,8 +3242,50 @@ export function mountContextFlowWebpageEngine(): void {
       ev.stopPropagation();
       dismissSelectionUi();
     });
+
+    headerActions.appendChild(copyBtn);
+    headerActions.appendChild(closeBtn);
     header.appendChild(titleSpan);
-    header.appendChild(closeBtn);
+    header.appendChild(headerActions);
+
+    let popDragging = false;
+    let popStartX = 0;
+    let popStartY = 0;
+    let popStartLeft = 0;
+    let popStartTop = 0;
+    header.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0 || (ev.target as Element | null)?.closest?.('button')) return;
+      popDragging = true;
+      popStartX = ev.clientX;
+      popStartY = ev.clientY;
+      const r = pop.getBoundingClientRect();
+      popStartLeft = r.left;
+      popStartTop = r.top;
+      pop.setAttribute('data-dragging', '1');
+      try {
+        header.setPointerCapture(ev.pointerId);
+      } catch {
+        // ignore
+      }
+    });
+    header.addEventListener('pointermove', (ev) => {
+      if (!popDragging) return;
+      const r = pop.getBoundingClientRect();
+      const curVw = window.innerWidth || 1280;
+      const curVh = window.innerHeight || 800;
+      pop.style.left = `${Math.max(8, Math.min(curVw - r.width - 8, Math.round(popStartLeft + ev.clientX - popStartX)))}px`;
+      pop.style.top = `${Math.max(8, Math.min(curVh - Math.min(r.height, 80) - 8, Math.round(popStartTop + ev.clientY - popStartY)))}px`;
+    });
+    header.addEventListener('pointerup', (ev) => {
+      if (!popDragging) return;
+      popDragging = false;
+      pop.removeAttribute('data-dragging');
+      try {
+        header.releasePointerCapture(ev.pointerId);
+      } catch {
+        // ignore
+      }
+    });
 
     const body = document.createElement('div');
     body.className = 'cf-web-selection-result';
@@ -2816,6 +3312,8 @@ export function mountContextFlowWebpageEngine(): void {
         body.textContent = res.error.message;
         return;
       }
+      latestTranslationText = res.data.translation;
+      copyBtn.style.display = 'inline-flex';
       titleSpan.textContent = `✦ AI 语境精翻 · ${res.data.resolvedExpertBadge || '通用'}`;
       body.textContent = res.data.translation;
       if (res.data.note) {
@@ -2829,7 +3327,7 @@ export function mountContextFlowWebpageEngine(): void {
 
   document.addEventListener('mouseup', (e) => {
     if (!settings.display.selectionPopup) return;
-    const target = e.target as Element | null;
+    const target = getComposedEventElement(e);
     if (target?.closest?.('[data-cf-host]')) return;
     if (
       target &&
@@ -2840,10 +3338,13 @@ export function mountContextFlowWebpageEngine(): void {
       return;
     }
 
+    const releaseX = e.clientX;
+    const releaseY = e.clientY;
+
     setTimeout(() => {
       const sel = window.getSelection?.();
-      const rawText = sel?.toString().trim() ?? '';
-      if (rawText.length < 4 || rawText.length > 1200) {
+      const rawText = extractCleanSelectionText(sel);
+      if (rawText.length < 4 || rawText.length > 16000) {
         if (!target?.closest?.('[data-cf-host]')) {
           dismissSelectionUi();
         }
@@ -2872,7 +3373,7 @@ export function mountContextFlowWebpageEngine(): void {
               ? (range.commonAncestorContainer as Element)
               : range.commonAncestorContainer.parentElement;
           const blockParent = containerEl?.closest?.('p, li, blockquote, div, article');
-          if (blockParent) {
+          if (blockParent && rawText.length <= 600) {
             contextText = extractCleanBlockProseWithoutGloss(blockParent).slice(0, 460);
           }
         }
@@ -2880,9 +3381,22 @@ export function mountContextFlowWebpageEngine(): void {
         rect = null;
       }
 
-      const anchorX = rect && (rect.width > 0 || rect.left > 0) ? rect.right - 20 : e.clientX;
-      const anchorY =
-        rect && (rect.height > 0 || rect.bottom > 0) ? rect.bottom + 6 : e.clientY + 10;
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 800;
+      const hasPointerCoords = releaseX > 0 || releaseY > 0;
+      const anchorX = hasPointerCoords
+        ? releaseX - 16
+        : rect && (rect.width > 0 || rect.left > 0)
+          ? rect.right - 20
+          : vw / 2;
+      const anchorY = hasPointerCoords
+        ? releaseY + 8
+        : rect && (rect.height > 0 || rect.bottom > 0)
+          ? rect.bottom + 6
+          : vh / 2;
+
+      const clampedBtnX = Math.max(8, Math.min(vw - 88, Math.round(anchorX)));
+      const clampedBtnY = Math.max(8, Math.min(vh - 40, Math.round(anchorY)));
 
       dismissSelectionUi();
       const host = ensureUiHost();
@@ -2892,8 +3406,8 @@ export function mountContextFlowWebpageEngine(): void {
       btn.setAttribute('data-cf-host', '1');
       btn.setAttribute('data-testid', 'cf-web-selection-trigger');
       btn.textContent = '✦ 精翻';
-      btn.style.left = `${Math.max(8, Math.min(window.innerWidth - 84, anchorX))}px`;
-      btn.style.top = `${Math.max(8, Math.min(window.innerHeight - 40, anchorY))}px`;
+      btn.style.left = `${clampedBtnX}px`;
+      btn.style.top = `${clampedBtnY}px`;
 
       btn.addEventListener('mousedown', (ev) => {
         ev.preventDefault();
@@ -2902,7 +3416,7 @@ export function mountContextFlowWebpageEngine(): void {
       btn.addEventListener('click', (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
-        openSelectionTranslatePopover(rawText, contextText, anchorX - 60, anchorY);
+        openSelectionTranslatePopover(rawText, contextText, clampedBtnX - 60, clampedBtnY);
       });
 
       host.appendChild(btn);
@@ -2911,7 +3425,7 @@ export function mountContextFlowWebpageEngine(): void {
   });
 
   document.addEventListener('mousedown', (e) => {
-    const target = e.target as Element | null;
+    const target = getComposedEventElement(e);
     if (!target?.closest?.('[data-cf-host]')) {
       dismissSelectionUi();
     }
@@ -2948,7 +3462,14 @@ export function mountContextFlowWebpageEngine(): void {
     void runAutoTraceWordbookOnPage();
 
     const href = window.location.href;
-    if (
+    if (isSubframe) {
+      // 若父标签页已开启网页双语精翻，晚加载的评论区 iframe 子框架挂载后自动对齐翻译状态
+      void sendRuntimeMessage({ type: 'GET_TAB_TRANSLATE_STATE' }).then((tabRes) => {
+        if (tabRes.ok && tabRes.data.active && !state.active) {
+          activateStartCommand(tabRes.data.displayMode, tabRes.data.theme);
+        }
+      });
+    } else if (
       !state.active &&
       isDomainInList(href, settings.translation.autoTranslateDomains) &&
       !isDomainInList(href, settings.translation.excludedDomains) &&
@@ -2967,6 +3488,8 @@ export function mountContextFlowWebpageEngine(): void {
 
 export default defineContentScript({
   matches: ['https://*/*', 'http://*/*'],
+  allFrames: true,
+  matchAboutBlank: true,
   runAt: 'document_idle',
   main() {
     mountContextFlowWebpageEngine();

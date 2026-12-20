@@ -30,6 +30,7 @@ export const CANDIDATE_BLOCK_SELECTOR = [
   'summary',
   'div',
   'span',
+  'a',
   'label',
   'button',
   '[data-testid="tweetText"]',
@@ -297,6 +298,50 @@ function isRichInteractiveCard(
   return isRich;
 }
 
+function getParentOrShadowHost(el: Element | null): Element | null {
+  if (!el) return null;
+  if (el.parentElement) return el.parentElement;
+  const root = typeof el.getRootNode === 'function' ? el.getRootNode() : null;
+  if (root && (root as ShadowRoot).host && (root as ShadowRoot).host.nodeType === ELEMENT_NODE) {
+    return (root as ShadowRoot).host;
+  }
+  return null;
+}
+
+/**
+ * 递归收集文档内所有开放的第三方 ShadowRoot（如 FT.com Coral v7+ 评论流 `#coral_thread.shadowRoot`），
+ * 严格跳过 ContextFlow 自身挂载的 UI 节点。
+ */
+export function collectOpenShadowRoots(root?: ParentNode | null): ShadowRoot[] {
+  if (!root || typeof root.querySelectorAll !== 'function') return [];
+  const found: ShadowRoot[] = [];
+  const seen = new Set<ShadowRoot>();
+
+  const visitRoot = (parent: ParentNode): void => {
+    const allEls = parent.querySelectorAll('*');
+    for (let i = 0; i < allEls.length; i++) {
+      const el = allEls[i];
+      if (isContextFlowOwnElement(el)) continue;
+      const sr = (el as HTMLElement).shadowRoot;
+      if (sr && !seen.has(sr)) {
+        seen.add(sr);
+        found.push(sr);
+        visitRoot(sr);
+      }
+    }
+  };
+
+  if (
+    typeof (root as ShadowRoot).host === 'object' &&
+    (root as ShadowRoot).host !== null &&
+    !isContextFlowOwnElement((root as ShadowRoot).host)
+  ) {
+    seen.add(root as ShadowRoot);
+  }
+  visitRoot(root);
+  return found;
+}
+
 function isExcludedSelfOrAncestor(
   el: Element,
   richInteractiveMemo: WeakMap<Element, boolean>,
@@ -338,13 +383,13 @@ function isExcludedSelfOrAncestor(
         return true;
       }
     }
-    curr = curr.parentElement;
+    curr = getParentOrShadowHost(curr);
   }
   return false;
 }
 
 function detectBlockRegion(el: Element): 'main' | 'secondary' {
-  let curr: Element | null = el.parentElement;
+  let curr: Element | null = getParentOrShadowHost(el);
   while (curr && curr.nodeType === ELEMENT_NODE) {
     const tag = curr.tagName?.toLowerCase() ?? '';
     if (SECONDARY_REGION_TAGS.has(tag)) {
@@ -353,7 +398,7 @@ function detectBlockRegion(el: Element): 'main' | 'secondary' {
     if (MAIN_REGION_TAGS.has(tag) || curr.getAttribute?.('role')?.toLowerCase() === 'main') {
       return 'main';
     }
-    curr = curr.parentElement;
+    curr = getParentOrShadowHost(curr);
   }
   return 'main';
 }
@@ -513,7 +558,7 @@ function isElementVisible(el: HTMLElement, doc: Document, hasLayoutEngine: boole
       }
     }
 
-    curr = curr.parentElement;
+    curr = getParentOrShadowHost(curr) as HTMLElement | null;
   }
 
   if (hasLayoutEngine && typeof el.getBoundingClientRect === 'function') {
@@ -676,7 +721,8 @@ function isMathStemOrCompleteShortSentence(el: Element, prose: string): boolean 
   return false;
 }
 
-const MIXED_CONTAINER_CANDIDATE_SELECTOR = 'div, td, li, section, form';
+const MIXED_CONTAINER_CANDIDATE_SELECTOR =
+  'div, td, li, section, article, aside, blockquote, form';
 
 /**
  * 处理「图文/公式混排容器」（例如同一个 `<div class="questionBody">` 内直接放置了裸文本+公式题干 `Find the velocity...`，
@@ -691,7 +737,11 @@ export function wrapOrphanInlineProseRuns(
   const searchRoot = root ?? doc.body ?? doc.documentElement;
   if (!searchRoot || typeof searchRoot.querySelectorAll !== 'function') return [];
 
-  const containers = Array.from(searchRoot.querySelectorAll(MIXED_CONTAINER_CANDIDATE_SELECTOR));
+  const allRoots: ParentNode[] = [searchRoot, ...collectOpenShadowRoots(searchRoot)];
+  const containers: Element[] = [];
+  for (const r of allRoots) {
+    containers.push(...Array.from(r.querySelectorAll(MIXED_CONTAINER_CANDIDATE_SELECTOR)));
+  }
   const richMemo = new WeakMap<Element, boolean>();
   const createdGroups: HTMLElement[] = [];
 
@@ -706,6 +756,7 @@ export function wrapOrphanInlineProseRuns(
       return scriptType.startsWith('math/');
     }
     if (tag === 'style' || tag === 'noscript' || tag === 'template') return false;
+    if (tag === 'a' && isStandaloneBlockAnchor(el, doc)) return false;
     if (isAtomicInlineElement(el)) return true;
     if (tag === 'span' && isBlockRenderedSpan(el, doc)) return false;
     return !NESTED_BLOCK_TAGS.has(tag);
@@ -793,26 +844,212 @@ export function wrapOrphanInlineProseRuns(
 
 export function unwrapOrphanInlineProseRuns(root?: ParentNode | null): void {
   if (!root || typeof root.querySelectorAll !== 'function') return;
-  const groups = Array.from(root.querySelectorAll('[data-cf-prose-group="1"]'));
-  for (const group of groups) {
-    const parent = group.parentNode;
-    if (!parent) continue;
-    while (group.firstChild) {
-      parent.insertBefore(group.firstChild, group);
+  const allRoots: ParentNode[] = [root, ...collectOpenShadowRoots(root)];
+  for (const r of allRoots) {
+    const groups = Array.from(r.querySelectorAll('[data-cf-prose-group="1"]'));
+    for (const group of groups) {
+      const parent = group.parentNode;
+      if (!parent) continue;
+      while (group.firstChild) {
+        parent.insertBefore(group.firstChild, group);
+      }
+      parent.removeChild(group);
+      parent.normalize();
     }
-    parent.removeChild(group);
-    parent.normalize();
   }
 }
+
 const COMPACT_METADATA_NOISE_RE =
-  /^(?:\d+(?:[.,]\d+)?\s*[KMB]?\s*(?:views?|likes?|comments?|followers?|stars?)?|\d+\s*(?:min|mins|minute|minutes|sec|secs|hr|hrs|hour|hours|d|w|mo|yr|yrs)\b.*|.*\b(?:min\s+read|ago)\b|[vV]?\d+\.\d+(?:\.\d+)?|\$\s*\d+.*)$/i;
+  /^(?:\d+(?:[.,]\d+)?\s*[KMB]?\s*(?:views?|likes?|comments?|followers?|stars?|replies|points?)?|\d+\s*(?:min|mins|minute|minutes|sec|secs|hr|hrs|hour|hours|day|days|d|w|mo|yr|yrs)\b.*|.*\b(?:min\s+read|ago)\b|[vV]?\d+\.\d+(?:\.\d+)?|\$\s*\d+.*|new|live|exclusive|premium|sponsored|advertisement|ad)$/i;
+
+const UI_ACTION_NOISE_RE =
+  /^(?:sign\s*in|sign\s*up|log\s*in|log\s*out|sign\s*out|subscribe(?:\s+now)?|register|continue|submit|cancel|close|back|next|previous|skip(?:,\s*create\s+an?\s+api\s+key)?|check\s+answer|read\s+more|learn\s+more|show\s+more|load\s+more|view\s+all|see\s+all|share|save|copy\s+link|reply|report|respect|like|follow|permalink|manage\s+cookies|cookie\s+preferences|privacy(?:\s+policy)?|terms(?:\s*(?:&|and)\s*conditions)?)$/i;
+
+const AUTHOR_OR_USER_MARKER_RE =
+  /\b(?:author|byline|contributor|username|user[-_]?name|comment[-_]?author|coral-username|avatar)\b/i;
+
+const COMMENT_BODY_MARKER_RE =
+  /\b(?:comment[-_]?(?:body|content|text)|coral-comment-(?:content|body)|discussion[-_]?(?:body|content|text))\b/i;
+
+function isLikelyAuthorOrUserLabel(el: Element, trimmed: string): boolean {
+  let curr: Element | null = el;
+  for (let depth = 0; depth < 3 && curr; depth++) {
+    const rel = (curr.getAttribute?.('rel') ?? '').toLowerCase();
+    if (rel === 'author') return true;
+    const cls = curr.getAttribute?.('class') ?? '';
+    const id = curr.getAttribute?.('id') ?? '';
+    const testId = curr.getAttribute?.('data-testid') ?? '';
+    if (
+      AUTHOR_OR_USER_MARKER_RE.test(cls) ||
+      AUTHOR_OR_USER_MARKER_RE.test(id) ||
+      AUTHOR_OR_USER_MARKER_RE.test(testId)
+    ) {
+      return true;
+    }
+    if (curr.tagName?.toLowerCase() === 'a') {
+      const href = curr.getAttribute?.('href') ?? '';
+      if (/\/(?:author|byline|profile|user|people|stream)s?\//i.test(href) && trimmed.length <= 36) {
+        return true;
+      }
+    }
+    curr = getParentOrShadowHost(curr);
+  }
+  return false;
+}
+
+/**
+ * 判断 `<a>` 是否为卡片/列表中的独立标题块链接（如 FT `Editor's picks` 中的 `<a class="opinion-heading-link" href="/content/...">...</a>`），
+ * 而非嵌在段落句子内部的普通行内超链接（如 `<p>reshape the <a href="...">planetary commons</a>.</p>`）。
+ */
+function isStandaloneBlockAnchor(aEl: Element, doc: Document): boolean {
+  if (aEl.closest?.(INLINE_PROSE_LEAF_ANCESTOR_SELECTOR)) {
+    return false;
+  }
+  const href = (aEl.getAttribute?.('href') ?? '').trim();
+  if (!href || href === '#' || /^javascript:/i.test(href)) {
+    return false;
+  }
+
+  const parent = aEl.parentElement;
+  if (parent) {
+    // 若父元素内除该 <a> 外还有其他裸露自然语言文本节点（如 `<div>By <a>Author</a> in London</div>`），则 <a> 仅是句内行内元素
+    for (let i = 0; i < parent.childNodes.length; i++) {
+      const sib = parent.childNodes[i];
+      if (sib === aEl) continue;
+      if (sib.nodeType === TEXT_NODE && /[\p{L}\p{N}]/u.test(sib.nodeValue ?? '')) {
+        return false;
+      }
+    }
+  }
+
+  const styleAttr = aEl.getAttribute?.('style') ?? '';
+  const inlineDisplay =
+    (aEl as HTMLElement).style?.display?.toLowerCase?.() ||
+    parseInlineStyleProp(styleAttr, 'display');
+  if (inlineDisplay && BLOCK_LIKE_DISPLAY_VALUES.has(inlineDisplay)) {
+    return true;
+  }
+
+  const cls = aEl.getAttribute?.('class') ?? '';
+  if (cls && BLOCK_DISPLAY_CLASS_RE.test(cls)) {
+    return true;
+  }
+
+  const view = doc.defaultView;
+  if (view && typeof view.getComputedStyle === 'function') {
+    try {
+      const cs = view.getComputedStyle(aEl);
+      if (cs?.display && BLOCK_LIKE_DISPLAY_VALUES.has(cs.display)) {
+        return true;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // 在无布局样式的容器（或卡片 `<div>/<article>/<li>/<aside>`）中，若该 <a> 是兄弟块级元素（如 `<div class="byline">`）旁边的独立标题链接，也视为独立块
+  if (parent) {
+    const pTag = parent.tagName?.toLowerCase() ?? '';
+    if (
+      pTag === 'div' ||
+      pTag === 'article' ||
+      pTag === 'li' ||
+      pTag === 'aside' ||
+      pTag === 'section'
+    ) {
+      let hasBlockSibling = false;
+      for (let i = 0; i < parent.children.length; i++) {
+        const ch = parent.children[i];
+        if (ch === aEl) continue;
+        const cTag = ch.tagName?.toLowerCase() ?? '';
+        if (NESTED_BLOCK_TAGS.has(cTag)) {
+          hasBlockSibling = true;
+          break;
+        }
+      }
+      if (hasBlockSibling || parent.children.length === 1) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+/**
+ * 识别外刊新闻列表短标题链接与评论区短评块：
+ * 1) 独立新闻标题块（如 FT `Most read` 中 25~29 字符的 `<div class="o-teaser__heading"><a href="/content/...">The 12 best films of 2026</a></div>`
+ *    以及 `Editor's picks` 中 `<a href="/content/...">Year in a word: P(doom)</a>`）：
+ *    包含有效文章链接、非作者署名/非导航操作按钮、且具备 `>= 3` 个词元（其中至少 2 个双字母以上自然词）及 `>= 14` 字符；
+ * 2) 评论区正文短句（如 Coral 评论流 `.coral-comment-body` 中不带句号的简短读者评论）。
+ */
+function isEditorialHeadlineOrCommentBlock(el: Element, prose: string): boolean {
+  if (hasFormInputDescendant(el)) return false;
+  const trimmed = prose.trim();
+  if (!trimmed) return false;
+  if (COMPACT_METADATA_NOISE_RE.test(trimmed) || UI_ACTION_NOISE_RE.test(trimmed)) {
+    return false;
+  }
+  if (isLikelyAuthorOrUserLabel(el, trimmed)) {
+    return false;
+  }
+
+  // 检查是否处于评论正文容器内
+  let curr: Element | null = el;
+  for (let depth = 0; depth < 3 && curr; depth++) {
+    const cls = curr.getAttribute?.('class') ?? '';
+    const id = curr.getAttribute?.('id') ?? '';
+    const testId = curr.getAttribute?.('data-testid') ?? '';
+    if (
+      COMMENT_BODY_MARKER_RE.test(cls) ||
+      COMMENT_BODY_MARKER_RE.test(id) ||
+      COMMENT_BODY_MARKER_RE.test(testId)
+    ) {
+      const alphaWords = trimmed.match(/[\p{L}]{2,}/gu) ?? [];
+      if (alphaWords.length >= 2 && trimmed.length >= 8) return true;
+      if (isCjkDominant(trimmed) && trimmed.length >= 4) return true;
+      break;
+    }
+    curr = getParentOrShadowHost(curr);
+  }
+
+  // 检查是否为独立文章标题链接块（自身为 <a> 或主干由单个 <a href> 承载）
+  const selfTag = el.tagName?.toLowerCase() ?? '';
+  let primaryAnchor: Element | null = selfTag === 'a' ? el : null;
+  if (!primaryAnchor && typeof el.querySelectorAll === 'function') {
+    const anchors = el.querySelectorAll('a[href]');
+    if (anchors.length === 1) {
+      const aProse = extractTranslatableProseText(anchors[0]);
+      if (aProse.length >= trimmed.length * 0.75) {
+        primaryAnchor = anchors[0];
+      }
+    }
+  }
+
+  if (primaryAnchor) {
+    const href = (primaryAnchor.getAttribute?.('href') ?? '').trim();
+    if (href && href !== '#' && !/^javascript:/i.test(href)) {
+      if (isLikelyAuthorOrUserLabel(primaryAnchor, trimmed)) {
+        return false;
+      }
+      const tokens = trimmed.match(/[\p{L}\p{N}]+/gu) ?? [];
+      const alphaWords = trimmed.match(/[\p{L}]{2,}/gu) ?? [];
+      if (tokens.length >= 3 && alphaWords.length >= 2 && trimmed.length >= 14) {
+        return true;
+      }
+      if (isCjkDominant(trimmed) && trimmed.length >= 6) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
 
 const CARD_NON_CONTAINER_TAGS = new Set([
   'body',
   'html',
   'main',
-  'article',
-  'section',
   'table',
   'tbody',
   'thead',
@@ -822,35 +1059,45 @@ const CARD_NON_CONTAINER_TAGS = new Set([
 ]);
 
 /**
- * 识别紧凑卡片内的短标题块（例如 `<div>Speech-to-text</div>` 或 `<span class="block">Voice agent</span>`）：
- * 当它的父容器是包含 `2..6` 个子元素的有界卡片（非 `<article>/<main>/<body>`），且同卡片内存在 `>= 36` 字符的正文介绍块时，
- * 允许该短标题与正文介绍一并翻译，同时排除 `12 min read`、`1M · 5y ago` 等统计元信息。
+ * 识别有界卡片/专题模块内的短标题与栏目导语（例如 `<div>Speech-to-text</div>`、FT `<div class="o-teaser__meta">Visual investigation</div>`、`Editor's picks`）：
+ * 当它的父容器是包含 `2..8` 个子元素的有界卡片或侧栏模块（总文本 `<= 750` 字符），且容器内存在配套标题或描述文本时，
+ * 允许该栏目名/短标题一并翻译，同时严格排除作者署名、`5 min read`、`NEW`、`Sign in` 等元信息与操作按钮。
  */
 function isBoundedCardHeadingSibling(el: Element, prose: string): boolean {
   const trimmed = prose.trim();
-  if (trimmed.length < 3 || trimmed.length > 40) return false;
-  if (COMPACT_METADATA_NOISE_RE.test(trimmed)) return false;
+  if (trimmed.length < 4 || trimmed.length > 40) return false;
+  if (COMPACT_METADATA_NOISE_RE.test(trimmed) || UI_ACTION_NOISE_RE.test(trimmed)) return false;
   if (!/^[\p{L}]/u.test(trimmed)) return false;
+  if (isLikelyAuthorOrUserLabel(el, trimmed)) return false;
 
-  // 允许向上查找 1~2 层（例如卡片顶部有 <div class="card-head"><svg/><div class="title">...</div></div>）
-  let cardBox: Element | null = el.parentElement;
-  for (let depth = 0; depth < 2 && cardBox; depth++) {
+  // 过滤无链接、无卡片标题特征的纯双词人名（避免误翻未标注 author class 的两词署名）
+  const plainTokens = trimmed.split(/\s+/);
+  if (
+    plainTokens.length === 2 &&
+    /^[A-Z][a-z]+$/.test(plainTokens[0]) &&
+    /^[A-Z][a-z]+$/.test(plainTokens[1]) &&
+    el.closest?.('[class*="byline"], [class*="author"], [class*="profile"]')
+  ) {
+    return false;
+  }
+
+  let cardBox: Element | null = getParentOrShadowHost(el);
+  for (let depth = 0; depth < 3 && cardBox; depth++) {
     const boxTag = cardBox.tagName?.toLowerCase() ?? '';
     if (CARD_NON_CONTAINER_TAGS.has(boxTag)) {
       return false;
     }
     const childCount = cardBox.children ? cardBox.children.length : 0;
-    if (childCount >= 2 && childCount <= 6) {
+    if (childCount >= 2 && childCount <= 8) {
       const boxProse = extractTranslatableProseText(cardBox);
-      const minDescLen = isCjkDominant(boxProse) ? 24 : 48;
-      if (boxProse.length >= minDescLen && boxProse.length <= 900) {
-        // 确认卡片中确实有另一段比当前标题更长的正文描述
-        if (boxProse.length - trimmed.length >= (isCjkDominant(boxProse) ? 16 : 36)) {
+      const minDescLen = isCjkDominant(boxProse) ? 14 : 24;
+      if (boxProse.length >= minDescLen && boxProse.length <= 750) {
+        if (boxProse.length - trimmed.length >= (isCjkDominant(boxProse) ? 8 : 14)) {
           return true;
         }
       }
     }
-    cardBox = cardBox.parentElement;
+    cardBox = getParentOrShadowHost(cardBox);
   }
 
   return false;
@@ -876,7 +1123,11 @@ export function scanTranslatableBlocks(
     return [];
   }
 
-  const rawNodes = Array.from(searchRoot.querySelectorAll(CANDIDATE_BLOCK_SELECTOR));
+  const allRoots: ParentNode[] = [searchRoot, ...collectOpenShadowRoots(searchRoot)];
+  const rawNodes: Element[] = [];
+  for (const r of allRoots) {
+    rawNodes.push(...Array.from(r.querySelectorAll(CANDIDATE_BLOCK_SELECTOR)));
+  }
   if (rawNodes.length === 0) return [];
 
   const hasLayoutEngine = detectDocumentHasLayout(doc, rawNodes);
@@ -901,6 +1152,9 @@ export function scanTranslatableBlocks(
     if (tagName === 'span' && !isBlockRenderedSpan(el, doc)) {
       continue;
     }
+    if (tagName === 'a' && !isStandaloneBlockAnchor(el, doc)) {
+      continue;
+    }
 
     if (isExcludedSelfOrAncestor(el, richInteractiveMemo)) continue;
     if (hasDisqualifyingNestedBlocks(el, doc)) continue;
@@ -912,6 +1166,7 @@ export function scanTranslatableBlocks(
     const requiresMinProseGate =
       (tagName === 'div' && el.getAttribute?.('data-testid') !== 'tweetText') ||
       tagName === 'span' ||
+      tagName === 'a' ||
       tagName === 'label' ||
       tagName === 'button';
 
@@ -919,8 +1174,15 @@ export function scanTranslatableBlocks(
       const minDivProseLen = isCjkDominant(prose) ? 18 : 36;
       if (
         prose.length < minDivProseLen &&
+        !isEditorialHeadlineOrCommentBlock(el, prose) &&
         !isBoundedCardHeadingSibling(el, prose) &&
         !isMathStemOrCompleteShortSentence(el, prose)
+      ) {
+        continue;
+      }
+      if (
+        prose.length >= minDivProseLen &&
+        (UI_ACTION_NOISE_RE.test(prose.trim()) || isLikelyAuthorOrUserLabel(el, prose.trim()))
       ) {
         continue;
       }
@@ -961,4 +1223,188 @@ export function scanTranslatableBlocks(
   }
 
   return blocks;
+}
+
+const SELECTION_PARAGRAPH_BREAK_TAGS = new Set([
+  'p',
+  'div',
+  'li',
+  'blockquote',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'article',
+  'section',
+  'tr',
+  'dd',
+  'dt',
+  'figcaption',
+]);
+
+/**
+ * 从浏览器 `Selection` 中提取纯净原文（支持跨多段长文划词）：
+ * 自动剥离已注入的双语译文块（`[data-cf-injected="1"]` / `.cf-web-trans`）、原位词义微注（`[data-cf-gloss="1"]`）与扩展悬浮层，
+ * 避免双语页面划词时长度翻倍突破阈值或把中文译文混入待译原文。
+ */
+export function extractCleanSelectionText(sel: Selection | null | undefined): string {
+  if (!sel || sel.rangeCount === 0) return '';
+  const pieces: string[] = [];
+
+  for (let r = 0; r < sel.rangeCount; r++) {
+    let frag: DocumentFragment;
+    try {
+      frag = sel.getRangeAt(r).cloneContents();
+    } catch {
+      continue;
+    }
+
+    const chunks: string[] = [];
+    const walk = (node: Node): void => {
+      if (node.nodeType === TEXT_NODE) {
+        chunks.push(node.nodeValue ?? '');
+        return;
+      }
+      if (node.nodeType !== ELEMENT_NODE) {
+        for (let i = 0; i < node.childNodes.length; i++) {
+          walk(node.childNodes[i]);
+        }
+        return;
+      }
+      const el = node as Element;
+      if (isContextFlowOwnElement(el)) return;
+      const tag = el.tagName?.toLowerCase() ?? '';
+      if (tag === 'script' || tag === 'style' || tag === 'noscript' || tag === 'template') {
+        return;
+      }
+      if (tag === 'br') {
+        chunks.push('\n');
+        return;
+      }
+      const isBlock = SELECTION_PARAGRAPH_BREAK_TAGS.has(tag);
+      if (isBlock && chunks.length > 0) {
+        chunks.push('\n\n');
+      }
+      for (let i = 0; i < el.childNodes.length; i++) {
+        walk(el.childNodes[i]);
+      }
+      if (isBlock) {
+        chunks.push('\n\n');
+      }
+    };
+
+    walk(frag);
+    const rangeText = chunks
+      .join('')
+      .replace(/[ \t\f\v]+/g, ' ')
+      .replace(/ *\n */g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    if (rangeText) {
+      pieces.push(rangeText);
+    }
+  }
+
+  if (pieces.length > 0) {
+    return pieces.join('\n\n');
+  }
+  return (sel.toString() ?? '').trim();
+}
+
+export interface RectBoxLike {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+export interface DictCardPositionResult {
+  left: number;
+  top: number;
+  placement: 'right-margin' | 'left-margin' | 'above' | 'below-paragraph' | 'below-word';
+}
+
+/**
+ * 计算点词词典卡的低遮挡避让坐标：
+ * 1. 桌面宽屏阅读优先停靠在正文栏右侧或左侧空白区（0 字符遮挡正文与译文）；
+ * 2. 窄屏/多栏无侧边留白时，优先放置在所点单词上方（覆盖已读行而非下方待读正文及译文），
+ *    若单词靠近视口顶部上方放不下，则优先避开当前段落双语译文放到段尾下方。
+ */
+export function computeNonOccludingDictCardPosition(params: {
+  viewportWidth: number;
+  viewportHeight: number;
+  cardWidth: number;
+  cardHeight: number;
+  wordRect: RectBoxLike;
+  proseColumnRect?: RectBoxLike | null;
+}): DictCardPositionResult {
+  const vw = Math.max(320, params.viewportWidth || 1280);
+  const vh = Math.max(240, params.viewportHeight || 800);
+  const cw = Math.min(params.cardWidth, vw - 20);
+  const ch = Math.max(80, params.cardHeight || 180);
+  const word = params.wordRect;
+  const pad = 10;
+  const gutterGap = 14;
+
+  const clampY = (y: number): number =>
+    Math.round(Math.max(pad, Math.min(Math.max(pad, vh - ch - pad), y)));
+  const clampX = (x: number): number =>
+    Math.round(Math.max(pad, Math.min(Math.max(pad, vw - cw - pad), x)));
+
+  const col =
+    params.proseColumnRect &&
+    params.proseColumnRect.width > 40 &&
+    params.proseColumnRect.width <= vw * 0.84
+      ? params.proseColumnRect
+      : null;
+
+  if (col) {
+    const rightSpace = vw - col.right;
+    if (rightSpace >= cw + gutterGap + pad) {
+      return {
+        left: clampX(col.right + gutterGap),
+        top: clampY(word.top - 6),
+        placement: 'right-margin',
+      };
+    }
+
+    const leftSpace = col.left;
+    if (leftSpace >= cw + gutterGap + pad) {
+      return {
+        left: clampX(col.left - cw - gutterGap),
+        top: clampY(word.top - 6),
+        placement: 'left-margin',
+      };
+    }
+  }
+
+  const centeredX = clampX(word.left + word.width / 2 - cw / 2);
+
+  // 窄屏优先置于当前行上方（已读区域），不挡下方未读原文与双语译文
+  if (word.top - 8 - ch >= pad) {
+    return {
+      left: centeredX,
+      top: Math.round(word.top - 8 - ch),
+      placement: 'above',
+    };
+  }
+
+  // 若上方空间不足，且当前段落底边（含已注入译文）下方放得下，则置于整段下方
+  if (col && col.bottom + 8 + ch <= vh - pad && col.bottom - word.bottom <= 220) {
+    return {
+      left: centeredX,
+      top: Math.round(col.bottom + 8),
+      placement: 'below-paragraph',
+    };
+  }
+
+  return {
+    left: centeredX,
+    top: clampY(word.bottom + 8),
+    placement: 'below-word',
+  };
 }

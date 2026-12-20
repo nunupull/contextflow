@@ -3210,6 +3210,262 @@ async function runBrowserE2E() {
         }
       },
     );
+
+    // --------------------------------------------------------
+    // Check 22: FT Teaser Headlines, Lazy Coral Open Shadow DOM Comments, Non-Occluding Dict Card & Multi-Paragraph Long Selection
+    // --------------------------------------------------------
+    await runCheck(
+      'Check 22: FT Teaser Headlines, Lazy Coral Open Shadow DOM Comments, Side-Docked Dict Card & >2,000-Char Multi-Paragraph Selection',
+      async () => {
+        const ftPage = await context.newPage();
+        const ftErrors = attachErrorCollector(ftPage);
+        try {
+          await ftPage.setViewportSize({ width: 1360, height: 900 });
+          await ftPage.goto(`${mock.origin}/ft-coral-page`, { waitUntil: 'domcontentloaded' });
+          await ftPage.waitForSelector('#ft-p1', { timeout: 10000 });
+          await ftPage.waitForTimeout(300);
+
+          // 1) Trigger full-page translation via Alt+A and verify all 6 FT teaser/opinion headlines translate while 2-word bylines stay untouched
+          await ftPage.keyboard.press('Alt+KeyA');
+          const teaserAudit = await waitForCondition(
+            async () =>
+              ftPage.evaluate(() => {
+                const ids = [
+                  'ft-mr-3',
+                  'ft-mr-4',
+                  'ft-hero-kicker',
+                  'ft-hero-heading',
+                  'ft-pick-1',
+                  'ft-pick-2',
+                  'ft-p1',
+                  'ft-p4',
+                ];
+                for (const id of ids) {
+                  const el = document.getElementById(id);
+                  const tr = el?.querySelector('font.cf-web-trans[data-cf-injected="1"]');
+                  if (!tr || !(tr.textContent || '').trim()) return null;
+                }
+                const mr3Tr = document
+                  .querySelector('#ft-mr-3 font.cf-web-trans')
+                  ?.getBoundingClientRect();
+                return {
+                  mr3: document.querySelector('#ft-mr-3 font.cf-web-trans')?.textContent?.trim() || '',
+                  mr3Height: mr3Tr ? mr3Tr.height : 0,
+                  mr4: document.querySelector('#ft-mr-4 font.cf-web-trans')?.textContent?.trim() || '',
+                  kicker:
+                    document.querySelector('#ft-hero-kicker font.cf-web-trans')?.textContent?.trim() ||
+                    '',
+                  hero:
+                    document
+                      .querySelector('#ft-hero-heading font.cf-web-trans')
+                      ?.textContent?.trim() || '',
+                  pick1:
+                    document.querySelector('#ft-pick-1 font.cf-web-trans')?.textContent?.trim() || '',
+                  pick2:
+                    document.querySelector('#ft-pick-2 font.cf-web-trans')?.textContent?.trim() || '',
+                  byline1Trans: document.querySelectorAll('#ft-byline-1 font.cf-web-trans').length,
+                  byline2Trans: document.querySelectorAll('#ft-byline-2 font.cf-web-trans').length,
+                  coralHasShadowBeforeScroll: Boolean(
+                    document.getElementById('coral_thread')?.shadowRoot,
+                  ),
+                };
+              }),
+            { timeoutMs: 12000, intervalMs: 90, label: 'FT teaser & opinion headlines translated' },
+          );
+
+          assert(
+            teaserAudit.mr3.includes('2026年度文化大测验') &&
+              teaserAudit.mr3Height > 12 &&
+              teaserAudit.mr4.includes('2026年十二佳电影') &&
+              teaserAudit.kicker.includes('视觉深度调查') &&
+              teaserAudit.hero.includes('伊朗如何展开反击') &&
+              teaserAudit.pick1.includes('年度一词') &&
+              teaserAudit.pick2.includes('感恩不必沦为陈词滥调') &&
+              teaserAudit.byline1Trans === 0 &&
+              teaserAudit.byline2Trans === 0 &&
+              teaserAudit.coralHasShadowBeforeScroll === false,
+            `FT teaser headline audit mismatch: ${JSON.stringify(teaserAudit)}`,
+          );
+
+          // 2) Scroll down to #coral_thread so Coral Talk lazily calls attachShadow({ mode: 'open' }) (0 outer body mutations!)
+          await ftPage.evaluate(() => window.scrollTo(0, 1100));
+          const coralAudit = await waitForCondition(
+            async () =>
+              ftPage.evaluate(() => {
+                const sr = document.getElementById('coral_thread')?.shadowRoot;
+                if (!sr) return null;
+                const p1Tr = sr.querySelector('#coral-p1 font.cf-web-trans[data-cf-injected="1"]');
+                const c2Tr = sr.querySelector('#coral-c2 font.cf-web-trans[data-cf-injected="1"]');
+                if (!p1Tr || !c2Tr) return null;
+                const cs = window.getComputedStyle(p1Tr);
+                return {
+                  hasShadowStyle: Boolean(sr.querySelector('style[data-cf-shadow-style="1"]')),
+                  p1Trans: (p1Tr.textContent || '').trim(),
+                  c2Trans: (c2Tr.textContent || '').trim(),
+                  borderLeftWidth: cs.borderLeftWidth,
+                };
+              }),
+            { timeoutMs: 10000, intervalMs: 100, label: 'Lazy Coral open Shadow DOM comments translated' },
+          );
+
+          assert(
+            coralAudit.hasShadowStyle &&
+              coralAudit.p1Trans.includes('欧洲主权债券拍卖') &&
+              coralAudit.c2Trans.includes('宏观经济剖析') &&
+              coralAudit.borderLeftWidth === '3px',
+            `Coral Shadow DOM translation failed: ${JSON.stringify(coralAudit)}`,
+          );
+
+          // 3) Scroll back to centered article column (#ft-p1) and click "agency" -> verify compact side-margin docking with 0px prose overlap!
+          await ftPage.evaluate(() => window.scrollTo(0, 260));
+          await ftPage.waitForTimeout(220);
+
+          const ftWordBox = await locateWordBoundingBox(ftPage, '#ft-p1', 'agency');
+          await ftPage.mouse.click(ftWordBox.cx, ftWordBox.cy);
+          await ftPage.waitForSelector('[data-testid="cf-web-dict-card"]', { timeout: 6000 });
+
+          const dockAudit = await waitForCondition(
+            async () =>
+              ftPage.evaluate(() => {
+                const card = document.querySelector('[data-testid="cf-web-dict-card"]');
+                const p1 = document.getElementById('ft-p1');
+                if (!card || !p1) return null;
+                const aiEl = card.querySelector('[data-testid="cf-dict-ai-context"]');
+                if (aiEl && aiEl.hasAttribute('data-loading')) return null;
+                const cardRect = card.getBoundingClientRect();
+                const p1Rect = p1.getBoundingClientRect();
+                const exEl = card.querySelector('[data-testid="cf-dict-examples"]');
+                const exRect = exEl ? exEl.getBoundingClientRect() : { height: -1 };
+                const horizontalOverlap =
+                  Math.min(cardRect.right, p1Rect.right) - Math.max(cardRect.left, p1Rect.left);
+                return {
+                  placement: card.getAttribute('data-placement') || '',
+                  expanded: card.getAttribute('data-expanded') || '',
+                  cardWidth: Math.round(cardRect.width),
+                  cardHeight: Math.round(cardRect.height),
+                  horizontalOverlap: Math.round(horizontalOverlap),
+                  examplesCollapsedHeight: Math.round(exRect.height),
+                };
+              }),
+            { timeoutMs: 8000, intervalMs: 80, label: 'Side-docked compact dictionary card' },
+          );
+
+          assert(
+            (dockAudit.placement === 'right-margin' || dockAudit.placement === 'left-margin') &&
+              dockAudit.expanded === '0' &&
+              dockAudit.cardWidth <= 306 &&
+              dockAudit.horizontalOverlap <= 0 &&
+              dockAudit.examplesCollapsedHeight === 0,
+            `Expected non-occluding side-docked compact card, got ${JSON.stringify(dockAudit)}`,
+          );
+
+          // Click [展开英解与例句 ▾] to verify on-demand expansion
+          await ftPage.locator('[data-testid="cf-dict-expand-btn"]').click();
+          const expandedHeight = await ftPage.evaluate(() => {
+            const exEl = document.querySelector('[data-testid="cf-dict-examples"]');
+            return exEl ? Math.round(exEl.getBoundingClientRect().height) : 0;
+          });
+          assert(expandedHeight > 20, `Expected expanded examples height > 20px, got ${expandedHeight}`);
+          await ftPage.keyboard.press('Escape');
+
+          // 4) Select across all 4 already-translated bilingual paragraphs (> 2,000 English chars + injected Chinese + word trace)
+          const selReqBefore = mock.stats.selectionTranslateRequests;
+          const selectedLen = await ftPage.evaluate(() => {
+            const p1 = document.getElementById('ft-p1');
+            const p4 = document.getElementById('ft-p4');
+            const range = document.createRange();
+            range.setStartBefore(p1);
+            range.setEndAfter(p4);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+            const p4Rect = p4.getBoundingClientRect();
+            p4.dispatchEvent(
+              new MouseEvent('mouseup', {
+                bubbles: true,
+                clientX: Math.min(window.innerWidth - 40, Math.max(80, p4Rect.right - 20)),
+                clientY: Math.min(window.innerHeight - 50, Math.max(60, p4Rect.bottom - 10)),
+              }),
+            );
+            return sel.toString().length;
+          });
+
+          assert(selectedLen > 2000, `Expected multi-paragraph selection > 2000 chars, got ${selectedLen}`);
+
+          const selTrigger = ftPage.locator('[data-testid="cf-web-selection-trigger"]');
+          await selTrigger.waitFor({ state: 'visible', timeout: 5000 });
+          await selTrigger.click();
+
+          const longSelResult = await waitForCondition(
+            async () =>
+              ftPage.evaluate(() => {
+                const pop = document.querySelector('[data-testid="cf-web-selection-popover"]');
+                const res = document.querySelector('[data-testid="cf-web-selection-result"]');
+                if (!pop || !res) return null;
+                const txt = (res.textContent || '').trim();
+                if (!txt || txt.includes('正在结合全文语境')) return null;
+                return {
+                  isLongAttr: pop.getAttribute('data-long') || '',
+                  text: txt,
+                };
+              }),
+            { timeoutMs: 10000, intervalMs: 80, label: 'Multi-paragraph long selection translation' },
+          );
+
+          const latestSelLog = [...mock.stats.requestsLog]
+            .reverse()
+            .find((r) => r.kind === 'selection');
+
+          assert(
+            mock.stats.selectionTranslateRequests > selReqBefore &&
+              longSelResult.isLongAttr === '1' &&
+              longSelResult.text.includes('跨境清算机构') &&
+              longSelResult.text.includes('宏观经济治理') &&
+              longSelResult.text.includes('\n\n') &&
+              latestSelLog &&
+              latestSelLog.maxTokens > 2000 &&
+              !latestSelLog.userPrompt.includes('跨境清算机构'),
+            `Long multi-paragraph selection check failed: ${JSON.stringify({
+              longSelResult,
+              maxTokens: latestSelLog?.maxTokens,
+            })}`,
+          );
+
+          // 5) Press Escape to close selection popover, then Alt+A to restore both Light DOM and Coral Shadow DOM cleanly
+          await ftPage.keyboard.press('Escape');
+          await ftPage.keyboard.press('Alt+KeyA');
+
+          const restoredAudit = await waitForCondition(
+            async () =>
+              ftPage.evaluate(() => {
+                const sr = document.getElementById('coral_thread')?.shadowRoot;
+                const lightInjected = document.querySelectorAll('[data-cf-injected="1"]').length;
+                const shadowInjected = sr ? sr.querySelectorAll('[data-cf-injected="1"]').length : -1;
+                const shadowStyle = sr
+                  ? sr.querySelectorAll('style[data-cf-shadow-style="1"]').length
+                  : -1;
+                return lightInjected === 0 && shadowInjected === 0 && shadowStyle === 0
+                  ? { lightInjected, shadowInjected, shadowStyle }
+                  : null;
+              }),
+            { timeoutMs: 6000, label: 'Clean Alt+A restore across Light DOM & Coral Shadow DOM' },
+          );
+
+          assert(
+            restoredAudit.lightInjected === 0 &&
+              restoredAudit.shadowInjected === 0 &&
+              restoredAudit.shadowStyle === 0 &&
+              ftErrors.pageErrors.length === 0 &&
+              ftErrors.consoleErrors.length === 0,
+            `Restore or console error audit failed: ${JSON.stringify({ restoredAudit, ftErrors })}`,
+          );
+
+          return `6 FT teaser/opinion headlines translated (0 byline false-positives), lazy Coral ShadowRoot comments pierced & styled, side-docked dict card (${dockAudit.placement}, overlap=${dockAudit.horizontalOverlap}px), ${selectedLen}-char 4-para selection translated (maxTokens=${latestSelLog.maxTokens}), clean Light+Shadow Alt+A restore`;
+        } finally {
+          await ftPage.close().catch(() => {});
+        }
+      },
+    );
   } finally {
     if (context) {
       await context.close().catch(() => {});

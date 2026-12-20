@@ -436,21 +436,36 @@ export async function translateSelectionWithContext(params: {
       : `- "${g.source}" -> "${g.target}"`,
   );
 
+  const trimmedSelection = params.text.trim();
+  const isLongPassage = trimmedSelection.length > 260 || trimmedSelection.includes('\n');
   const systemPrompt = [
     `你是 ContextFlow 网页划词语境精翻助手（领域专家：${resolvedExpert.name} [${resolvedExpert.badge}]）${sourceHint}。`,
-    `请结合网页全文主旨与所在段落语境，将用户选中的文本精准翻译为地道的 **${targetLabel}**。`,
+    `请结合网页全文主旨与所在段落语境，将用户选中的文本精准、完整地翻译为地道的 **${targetLabel}**。`,
+    ...(isLongPassage
+      ? ['若选中文本包含多个句子或多个自然段，必须完整翻译全部内容并保留原有的段落换行（\\n\\n），严禁删减或概括缩写。']
+      : []),
     resolvedExpert.systemPrompt,
     ...(activeDigest?.globalSummary ? [`全文语境摘要：${activeDigest.globalSummary}`] : []),
     ...(termLines.length > 0 ? ['必需锁定术语表：', ...termLines] : []),
-    '请严格输出如下 JSON 对象：{"translation": "精准译文", "note": "若选中内容为单个多义专业术语/习语，用一句话极简点明其在当前语境的义项；若是普通整句则留空字符串"}',
+    '请严格输出如下 JSON 对象：{"translation": "完整精准译文", "note": "若选中内容为单个多义专业术语/习语，用一句话极简点明其在当前语境的义项；若是普通整句或多段长文则留空字符串"}',
   ].join('\n');
 
   const userLines: string[] = [];
   if (params.title) userLines.push(`网页标题：《${params.title}》`);
-  if (params.contextText && params.contextText.trim() !== params.text.trim()) {
-    userLines.push(`所在段落上下文：${params.contextText.trim().slice(0, 480)}`);
+  if (
+    !isLongPassage &&
+    params.contextText &&
+    params.contextText.trim() &&
+    params.contextText.trim() !== trimmedSelection
+  ) {
+    userLines.push(`所在段落上下文：${params.contextText.trim().slice(0, 560)}`);
   }
-  userLines.push(`待精翻划词文本：${params.text.trim()}`);
+  userLines.push(`待精翻划词文本：\n${trimmedSelection}`);
+
+  const dynamicMaxTokens = Math.min(
+    4096,
+    Math.max(900, Math.ceil(trimmedSelection.length * 1.25) + 256),
+  );
 
   const chatRes = await params.adapter.chat({
     messages: [
@@ -458,15 +473,29 @@ export async function translateSelectionWithContext(params: {
       { role: 'user', content: userLines.join('\n') },
     ],
     temperature: 0.1,
-    maxTokens: 800,
+    maxTokens: dynamicMaxTokens,
     jsonMode: true,
     signal: params.signal,
   });
 
   const parsed = extractJsonObject<{ translation?: string; note?: string }>(chatRes.content);
+  let fallbackText = '';
+  if (typeof parsed?.translation !== 'string' || !parsed.translation.trim()) {
+    const stripped = stripReasoningBlocks(chatRes.content).trim();
+    const partialMatch = /"translation"\s*:\s*"((?:\\.|[^"\\])*)/.exec(stripped);
+    if (partialMatch?.[1]) {
+      try {
+        fallbackText = JSON.parse(`"${partialMatch[1]}"`);
+      } catch {
+        fallbackText = partialMatch[1].replace(/\\n/g, '\n').replace(/\\"/g, '"');
+      }
+    } else {
+      fallbackText = stripped;
+    }
+  }
   const translation =
     (typeof parsed?.translation === 'string' && parsed.translation.trim()) ||
-    stripReasoningBlocks(chatRes.content).trim();
+    fallbackText.trim();
 
   return {
     result: {

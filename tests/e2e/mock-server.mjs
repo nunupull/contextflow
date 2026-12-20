@@ -311,6 +311,133 @@ function renderCustomExpertHtml() {
 </html>`;
 }
 
+function renderFtCoralPageHtml() {
+  const longRepeatA =
+    'Financial markets and sovereign debt architectures increasingly depend on distributed agency across cross-border clearing institutions, central bank liquidity backstops, and transparent regulatory disclosure regimes that prevent systemic contagion during geopolitical shocks.';
+  const longRepeatB =
+    'Institutional asset managers evaluating multi-decade capital allocation horizons must distinguish cyclical interest-rate volatility from structural transformations in energy supply chains, semiconductor manufacturing capacity, and demographic labor dynamics across major economies.';
+  const longRepeatC =
+    'When bond market participants reassess fiscal sustainability under higher real yields, term-premium repricing propagates rapidly through corporate credit spreads, mortgage refinancing channels, and emerging-market currency funding markets around the globe.';
+  const longRepeatD =
+    'Coherent macroeconomic stewardship therefore requires independent statistical agencies, credible medium-term fiscal anchors, and resilient market microstructure rules capable of absorbing sudden liquidity drawdowns without disorderly forced deleveraging.';
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>FT Editorial Briefing: Global Markets, Teasers &amp; Reader Comments</title>
+  <style>
+    body { margin: 0; background: #fff1e5; color: #33302e; font-family: Georgia, serif; line-height: 1.65; }
+    .ft-grid { max-width: 1240px; margin: 20px auto; padding: 0 20px; display: grid; grid-template-columns: 280px 1fr 280px; gap: 24px; }
+    .o-teaser-collection__heading { font-family: system-ui, sans-serif; font-size: 16px; font-weight: 700; margin: 0 0 12px; border-bottom: 2px solid #33302e; padding-bottom: 4px; }
+    .most-read-list { list-style: none; margin: 0; padding: 0; }
+    .most-read-item { padding: 10px 0; border-bottom: 1px solid #e6d9ce; }
+    .o-teaser__heading {
+      font-size: 17px;
+      line-height: 1.32;
+      font-weight: 600;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .o-teaser__heading a { color: #33302e; text-decoration: none; }
+    .o-teaser__meta { font-family: system-ui, sans-serif; font-size: 12px; font-weight: 700; color: #990f3d; margin-bottom: 6px; }
+    .hero-teaser { background: #f2dfce; padding: 20px; border-radius: 4px; text-align: center; }
+    .opinion-card { padding: 10px 0; border-bottom: 1px solid #e6d9ce; }
+    .opinion-card__headline { display: block; font-size: 17px; font-weight: 600; color: #33302e; text-decoration: none; line-height: 1.32; }
+    .opinion-card__headline svg { width: 14px; height: 14px; vertical-align: baseline; margin-right: 4px; fill: #0d7680; }
+    .byline { font-family: system-ui, sans-serif; font-size: 13px; color: #66605c; margin-top: 6px; }
+    .article-column { max-width: 620px; margin: 36px auto; padding: 0 12px; }
+    .article-column p { font-size: 18px; margin: 18px 0; color: #1d1b1a; }
+    #coral-section { max-width: 620px; margin: 420px auto 120px; padding: 20px 12px; border-top: 2px solid #ccc1b7; }
+  </style>
+</head>
+<body>
+  <div class="ft-grid">
+    <section id="ft-most-read">
+      <h2 class="o-teaser-collection__heading">Most read</h2>
+      <ol class="most-read-list">
+        <li class="most-read-item">
+          <div class="o-teaser"><div class="o-teaser__content">
+            <div class="o-teaser__heading" id="ft-mr-3"><a href="#quiz">The big cultural quiz of 2026</a></div>
+          </div></div>
+        </li>
+        <li class="most-read-item">
+          <div class="o-teaser"><div class="o-teaser__content">
+            <div class="o-teaser__heading" id="ft-mr-4"><a href="#films">The 12 best films of 2026</a></div>
+          </div></div>
+        </li>
+      </ol>
+    </section>
+
+    <article class="o-teaser hero-teaser" id="ft-visual-hero">
+      <div class="o-teaser__content">
+        <div class="o-teaser__meta" id="ft-hero-kicker">Visual investigation</div>
+        <div class="o-teaser__heading" id="ft-hero-heading"><a href="#iran">How Iran fought back</a></div>
+      </div>
+    </article>
+
+    <section id="ft-editors-picks">
+      <h2 class="o-teaser-collection__heading">Editor’s picks</h2>
+      <div class="opinion-card">
+        <a class="opinion-card__headline" id="ft-pick-1" href="#pdoom"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h5v6H2zM9 8h5v6H9z"/></svg>Year in a word: P(doom)</a>
+        <div class="byline" id="ft-byline-1">Tim Bradshaw</div>
+      </div>
+      <div class="opinion-card">
+        <a class="opinion-card__headline" id="ft-pick-2" href="#gratitude"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h5v6H2zM9 8h5v6H9z"/></svg>Gratitude doesn’t have to be a platitude</a>
+        <div class="byline" id="ft-byline-2">Jemima Kelly</div>
+      </div>
+    </section>
+  </div>
+
+  <main class="article-column" id="ft-article-main">
+    <p id="ft-p1">${longRepeatA} ${longRepeatA}</p>
+    <p id="ft-p2">${longRepeatB} ${longRepeatB}</p>
+    <p id="ft-p3">${longRepeatC} ${longRepeatC}</p>
+    <p id="ft-p4">${longRepeatD} ${longRepeatD}</p>
+  </main>
+
+  <section id="coral-section">
+    <div id="coral_thread"></div>
+  </section>
+
+  <script>
+    (function () {
+      var mounted = false;
+      function maybeMountCoralShadow() {
+        if (mounted || window.scrollY < 160) return;
+        var host = document.getElementById('coral_thread');
+        if (!host || host.shadowRoot) return;
+        mounted = true;
+        var sr = host.attachShadow({ mode: 'open' });
+        var wrap = document.createElement('div');
+        wrap.className = 'coral-stream';
+
+        var c1 = document.createElement('div');
+        c1.className = 'coral-comment-body';
+        c1.id = 'coral-c1';
+        var p1 = document.createElement('p');
+        p1.id = 'coral-p1';
+        p1.textContent = 'Higher term premiums are already reshaping European sovereign bond auctions this quarter.';
+        c1.appendChild(p1);
+
+        var c2 = document.createElement('div');
+        c2.className = 'coral-comment-body';
+        c2.id = 'coral-c2';
+        c2.textContent = 'Brilliant macroeconomic breakdown!';
+
+        wrap.appendChild(c1);
+        wrap.appendChild(c2);
+        sr.appendChild(wrap);
+      }
+      window.addEventListener('scroll', maybeMountCoralShadow, { passive: true });
+    })();
+  </script>
+</body>
+</html>`;
+}
+
 // ============================================================
 // Tag-Preserving Deterministic Translation Helpers
 // ============================================================
@@ -339,6 +466,9 @@ function translateInlinePhraseZh(inner, agencyTerm) {
   if (lower === 'concurrent hydration') return '并发水合（Concurrent Hydration）';
   if (lower === 'context-aware neural workflows') return '语境感知神经翻译工作流';
   if (lower === 'terminological precision') return '术语精确性';
+  if (lower === 'the big cultural quiz of 2026') return '2026年度文化大测验';
+  if (lower === 'the 12 best films of 2026') return '2026年十二佳电影';
+  if (lower === 'how iran fought back') return '伊朗如何展开反击';
   return `${inner}（精译）`;
 }
 
@@ -490,6 +620,46 @@ function translateMaskedParagraph(maskedText, { targetLang = 'zh-CN', systemProm
   }
   if (/Custom domain routing ensures specialized laboratory terminology/i.test(plain)) {
     return `${customExpertMarker}自定义领域路由规则确保专业实验室术语严格遵循用户定制的专家人设规范。`;
+  }
+
+  // 6. FT Teaser Headlines, Editorial Long Paragraphs & Coral Shadow DOM Comments
+  if (/The big cultural quiz of 2026/i.test(plain)) {
+    return '2026年度文化大测验';
+  }
+  if (/The 12 best films of 2026/i.test(plain)) {
+    return '2026年十二佳电影';
+  }
+  if (/How Iran fought back/i.test(plain)) {
+    return '伊朗如何展开反击';
+  }
+  if (/^Visual investigation$/i.test(plain)) {
+    return '视觉深度调查';
+  }
+  if (/Year in a word:\s*P\(doom\)/i.test(plain)) {
+    const v1 = voids[0] ? `<v${voids[0]}/>` : '';
+    return `${v1}年度一词：P(doom)`;
+  }
+  if (/Gratitude doesn[’']t have to be a platitude/i.test(plain)) {
+    const v1 = voids[0] ? `<v${voids[0]}/>` : '';
+    return `${v1}感恩不必沦为陈词滥调`;
+  }
+  if (/Higher term premiums are already reshaping European sovereign bond auctions/i.test(plain)) {
+    return '更高的期限溢价本季度已经在重塑欧洲主权债券拍卖格局。';
+  }
+  if (/Brilliant macroeconomic breakdown/i.test(plain)) {
+    return '非常精彩的宏观经济剖析！';
+  }
+  if (/Financial markets and sovereign debt architectures increasingly depend/i.test(plain)) {
+    return '金融市场与主权债务架构日益依赖跨境清算机构间的分布式主体能动性、央行流动性托底机制以及透明的监管披露制度。';
+  }
+  if (/Institutional asset managers evaluating multi-decade capital allocation/i.test(plain)) {
+    return '评估数十年资本配置周期的机构资产管理人必须区分周期性利率波动与能源供应链及半导体产能的结构性转型。';
+  }
+  if (/When bond market participants reassess fiscal sustainability/i.test(plain)) {
+    return '当债券市场参与者在高实际收益率下重新评估财政可持续性时，期限溢价重定价会迅速传导至企业信用利差。';
+  }
+  if (/Coherent macroeconomic stewardship therefore requires independent statistical agencies/i.test(plain)) {
+    return '连贯的宏观经济治理需要独立的统计机构、可信的中期财政锚点以及具备韧性的市场微观结构规则。';
   }
 
   // Generic fallback preserving 100% of <xN>...</xN> and <vN/> tokens
@@ -1132,6 +1302,12 @@ export async function startMockServer() {
         return;
       }
 
+      if (pathname === '/ft-coral-page') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(renderFtCoralPageHtml());
+        return;
+      }
+
       // Authoritative Dictionary Mock Endpoints (/dict/youdao, /dict/dictapi/:word, /dict/audio)
       if (pathname === '/dict/youdao') {
         stats.dictLookupRequests += 1;
@@ -1226,12 +1402,26 @@ export async function startMockServer() {
           const hasPhilLock = /主体能动性|人文社科/.test(sysMsg);
           let translatedSel = `【划词精翻】${selectedRaw}`;
           let note = '结合当前网页全文语境精准消歧';
-          if (/distributed agency/i.test(selectedRaw)) {
+          if (/^distributed agency$/i.test(selectedRaw)) {
             translatedSel = hasPhilLock ? '分布式主体能动性' : '分布式代理';
             note = '在本文人类世与技术圈哲学语境下指“主体能动性”，而非商业代理机构。';
-          } else if (/terminological precision/i.test(selectedRaw)) {
+          } else if (/^terminological precision$/i.test(selectedRaw)) {
             translatedSel = '术语精确性';
             note = '指跨段落保持核心领域专有名词译法高度一致。';
+          } else if (selectedRaw.includes('\n\n')) {
+            const paras = selectedRaw
+              .split(/\n{2,}/)
+              .map((p) => p.trim())
+              .filter(Boolean);
+            translatedSel = paras
+              .map((p) =>
+                translateMaskedParagraph(p, {
+                  targetLang: 'zh-CN',
+                  systemPrompt: sysMsg,
+                }),
+              )
+              .join('\n\n');
+            note = '';
           } else {
             translatedSel = translateMaskedParagraph(selectedRaw, {
               targetLang: 'zh-CN',
@@ -1276,6 +1466,7 @@ export async function startMockServer() {
         stats.requestsLog.push({
           kind,
           model,
+          maxTokens: body.max_tokens ?? 0,
           cachedTokens,
           systemPrefixPreview: sysMsg.slice(0, 220),
           systemPrompt: sysMsg,
