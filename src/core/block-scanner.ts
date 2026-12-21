@@ -94,6 +94,10 @@ const EXCLUDED_CLASS_NAMES = [
   'cm-editor',
   'hljs',
   'prism-code',
+  'coral-collapse-toggle',
+  'coral-comment-topBar',
+  'coral-comment-actionBar',
+  'coral-comment-username',
 ];
 
 const NESTED_BLOCK_TAGS = new Set([
@@ -305,11 +309,20 @@ function getParentOrShadowHost(el: Element | null): Element | null {
   if (root && (root as ShadowRoot).host && (root as ShadowRoot).host.nodeType === ELEMENT_NODE) {
     return (root as ShadowRoot).host;
   }
+  const ownerWin = el.ownerDocument?.defaultView;
+  try {
+    const frameEl = ownerWin?.frameElement;
+    if (frameEl && frameEl.nodeType === ELEMENT_NODE) {
+      return frameEl;
+    }
+  } catch {
+    // Cross-origin frame boundary — safe to stop ancestor walk here
+  }
   return null;
 }
 
 /**
- * 递归收集文档内所有开放的第三方 ShadowRoot（如 FT.com Coral v7+ 评论流 `#coral_thread.shadowRoot`），
+ * 递归收集文档内所有开放的第三方 ShadowRoot（如 FT.com Coral v7+ 评论流 `#coral-shadow-container.shadowRoot`），
  * 严格跳过 ContextFlow 自身挂载的 UI 节点。
  */
 export function collectOpenShadowRoots(root?: ParentNode | null): ShadowRoot[] {
@@ -327,6 +340,69 @@ export function collectOpenShadowRoots(root?: ParentNode | null): ShadowRoot[] {
         seen.add(sr);
         found.push(sr);
         visitRoot(sr);
+      }
+      if (el.tagName?.toLowerCase() === 'iframe') {
+        try {
+          const iframeEl = el as HTMLIFrameElement;
+          const subWin = iframeEl.contentWindow as
+            | (Window & { __CONTEXTFLOW_WEB_MOUNTED__?: boolean })
+            | null;
+          const subDoc = iframeEl.contentDocument;
+          if (subDoc?.body && !subWin?.__CONTEXTFLOW_WEB_MOUNTED__) {
+            visitRoot(subDoc);
+          }
+        } catch {
+          // Cross-origin iframe is handled by its own content-script instance
+        }
+      }
+    }
+  };
+
+  if (
+    typeof (root as ShadowRoot).host === 'object' &&
+    (root as ShadowRoot).host !== null &&
+    !isContextFlowOwnElement((root as ShadowRoot).host)
+  ) {
+    seen.add(root as ShadowRoot);
+  }
+  visitRoot(root);
+  return found;
+}
+
+/**
+ * 收集开放 ShadowRoot 以及尚未独立挂载内容脚本的同源 / `about:blank` 门户 `<iframe>` 文档（如 Coral `IframeEncapsulation` React Portal）。
+ */
+export function collectAccessibleSubroots(root?: ParentNode | null): Array<ShadowRoot | Document> {
+  if (!root || typeof root.querySelectorAll !== 'function') return [];
+  const found: Array<ShadowRoot | Document> = [];
+  const seen = new Set<ParentNode>();
+
+  const visitRoot = (parent: ParentNode): void => {
+    const allEls = parent.querySelectorAll('*');
+    for (let i = 0; i < allEls.length; i++) {
+      const el = allEls[i];
+      if (isContextFlowOwnElement(el)) continue;
+      const sr = (el as HTMLElement).shadowRoot;
+      if (sr && !seen.has(sr)) {
+        seen.add(sr);
+        found.push(sr);
+        visitRoot(sr);
+      }
+      if (el.tagName?.toLowerCase() === 'iframe') {
+        try {
+          const iframeEl = el as HTMLIFrameElement;
+          const subWin = iframeEl.contentWindow as
+            | (Window & { __CONTEXTFLOW_WEB_MOUNTED__?: boolean })
+            | null;
+          const subDoc = iframeEl.contentDocument;
+          if (subDoc?.body && !seen.has(subDoc) && !subWin?.__CONTEXTFLOW_WEB_MOUNTED__) {
+            seen.add(subDoc);
+            found.push(subDoc);
+            visitRoot(subDoc);
+          }
+        } catch {
+          // Cross-origin iframe is handled by its own content-script instance
+        }
       }
     }
   };
@@ -350,6 +426,18 @@ function isExcludedSelfOrAncestor(
   while (curr && curr.nodeType === ELEMENT_NODE) {
     const tag = curr.tagName?.toLowerCase() ?? '';
     if (EXCLUDED_ANCESTOR_TAGS.has(tag)) {
+      if (tag === 'iframe' && curr !== el) {
+        curr = getParentOrShadowHost(curr);
+        continue;
+      }
+      return true;
+    }
+    const ariaLabel = (curr.getAttribute?.('aria-label') ?? '').toLowerCase();
+    if (
+      ariaLabel.includes('hide comment') ||
+      ariaLabel.includes('expand comment') ||
+      ariaLabel.includes('collapse comment')
+    ) {
       return true;
     }
     if (tag === 'option' && curr.closest?.('select, datalist')) {
@@ -513,9 +601,27 @@ function detectDocumentHasLayout(doc: Document, candidates: ReadonlyArray<Elemen
   return false;
 }
 
+function isTinyClippedPreCssBox(
+  inlineW: string,
+  inlineH: string,
+  inlineOverflow: string,
+  inlineClip: string,
+): boolean {
+  const isTinyDim = (v: string): boolean => {
+    const cleaned = v.replace(/!important/gi, '').trim();
+    return cleaned === '0' || cleaned === '0px' || cleaned === '1px';
+  };
+  if (inlineOverflow === 'hidden' && isTinyDim(inlineW) && isTinyDim(inlineH)) {
+    return true;
+  }
+  if (inlineClip && /rect\(\s*0(?:px)?[\s,]+0(?:px)?[\s,]+0(?:px)?[\s,]+0(?:px)?\s*\)/i.test(inlineClip)) {
+    return true;
+  }
+  return false;
+}
+
 function isElementVisible(el: HTMLElement, doc: Document, hasLayoutEngine: boolean): boolean {
   let curr: HTMLElement | null = el;
-  const view = doc.defaultView;
 
   while (curr && curr.nodeType === ELEMENT_NODE) {
     if (curr.hasAttribute?.('hidden')) return false;
@@ -532,16 +638,25 @@ function isElementVisible(el: HTMLElement, doc: Document, hasLayoutEngine: boole
       curr.style?.visibility?.toLowerCase?.() || parseInlineStyleProp(styleAttr, 'visibility');
     if (inlineVisibility === 'hidden' || inlineVisibility === 'collapse') return false;
 
+    const inlineW = curr.style?.width?.toLowerCase?.() || parseInlineStyleProp(styleAttr, 'width');
+    const inlineH =
+      curr.style?.height?.toLowerCase?.() || parseInlineStyleProp(styleAttr, 'height');
+    const inlineOverflow =
+      curr.style?.overflow?.toLowerCase?.() || parseInlineStyleProp(styleAttr, 'overflow');
+    const inlineClip =
+      curr.style?.clip?.toLowerCase?.() || parseInlineStyleProp(styleAttr, 'clip');
+
+    if (isTinyClippedPreCssBox(inlineW, inlineH, inlineOverflow, inlineClip)) {
+      return false;
+    }
+
     if (curr === el) {
-      const inlineW =
-        curr.style?.width?.toLowerCase?.() || parseInlineStyleProp(styleAttr, 'width');
-      const inlineH =
-        curr.style?.height?.toLowerCase?.() || parseInlineStyleProp(styleAttr, 'height');
       if (isZeroPxValue(inlineW) || isZeroPxValue(inlineH)) {
         return false;
       }
     }
 
+    const view = curr.ownerDocument?.defaultView ?? doc.defaultView;
     if (view && typeof view.getComputedStyle === 'function') {
       try {
         const cs = view.getComputedStyle(curr);
@@ -736,12 +851,10 @@ export function wrapOrphanInlineProseRuns(
 ): HTMLElement[] {
   const searchRoot = root ?? doc.body ?? doc.documentElement;
   if (!searchRoot || typeof searchRoot.querySelectorAll !== 'function') return [];
+  // 严禁在第三方开放 ShadowRoot（如 Coral Talk React 评论流）内部执行子节点重挂载，防止破坏 React Virtual DOM 引用导致 removeChild 崩溃
+  if (typeof (searchRoot as ShadowRoot).host !== 'undefined') return [];
 
-  const allRoots: ParentNode[] = [searchRoot, ...collectOpenShadowRoots(searchRoot)];
-  const containers: Element[] = [];
-  for (const r of allRoots) {
-    containers.push(...Array.from(r.querySelectorAll(MIXED_CONTAINER_CANDIDATE_SELECTOR)));
-  }
+  const containers = Array.from(searchRoot.querySelectorAll(MIXED_CONTAINER_CANDIDATE_SELECTOR));
   const richMemo = new WeakMap<Element, boolean>();
   const createdGroups: HTMLElement[] = [];
 
@@ -764,8 +877,17 @@ export function wrapOrphanInlineProseRuns(
 
   for (const container of containers) {
     if (container.hasAttribute?.('data-cf-prose-group')) continue;
+    if (
+      container.closest?.(
+        '#coral_thread, #coral-shadow-container, [id*="coral"], [class*="coral-"], [class*="o-comments"]',
+      )
+    ) {
+      continue;
+    }
     if (isExcludedSelfOrAncestor(container, richMemo)) continue;
     if (!hasDisqualifyingNestedBlocks(container, doc)) continue;
+    // 仅在真正包含数学公式或答题输入框的图文/题干混排容器中包裹裸露文本，避免改写普通 React 组件 Flex 顶栏结构
+    if (!hasMathFormulaDescendant(container) && !hasFormInputDescendant(container)) continue;
 
     const children = Array.from(container.childNodes);
     let idx = 0;
@@ -844,7 +966,7 @@ export function wrapOrphanInlineProseRuns(
 
 export function unwrapOrphanInlineProseRuns(root?: ParentNode | null): void {
   if (!root || typeof root.querySelectorAll !== 'function') return;
-  const allRoots: ParentNode[] = [root, ...collectOpenShadowRoots(root)];
+  const allRoots: ParentNode[] = [root, ...collectAccessibleSubroots(root)];
   for (const r of allRoots) {
     const groups = Array.from(r.querySelectorAll('[data-cf-prose-group="1"]'));
     for (const group of groups) {
@@ -866,10 +988,10 @@ const UI_ACTION_NOISE_RE =
   /^(?:sign\s*in|sign\s*up|log\s*in|log\s*out|sign\s*out|subscribe(?:\s+now)?|register|continue|submit|cancel|close|back|next|previous|skip(?:,\s*create\s+an?\s+api\s+key)?|check\s+answer|read\s+more|learn\s+more|show\s+more|load\s+more|view\s+all|see\s+all|share|save|copy\s+link|reply|report|respect|like|follow|permalink|manage\s+cookies|cookie\s+preferences|privacy(?:\s+policy)?|terms(?:\s*(?:&|and)\s*conditions)?)$/i;
 
 const AUTHOR_OR_USER_MARKER_RE =
-  /\b(?:author|byline|contributor|username|user[-_]?name|comment[-_]?author|coral-username|avatar)\b/i;
+  /\b(?:author|byline|contributor|username|user[-_]?name|comment[-_]?author|coral-username|Comment-username|avatar)\b/i;
 
 const COMMENT_BODY_MARKER_RE =
-  /\b(?:comment[-_]?(?:body|content|text)|coral-comment-(?:content|body)|discussion[-_]?(?:body|content|text))\b/i;
+  /\b(?:comment[-_]?(?:body|content|text)|coral-comment-(?:content|body)|HTMLContent[-_]root|discussion[-_]?(?:body|content|text)|o-comments)\b/i;
 
 function isLikelyAuthorOrUserLabel(el: Element, trimmed: string): boolean {
   let curr: Element | null = el;
@@ -994,23 +1116,25 @@ function isEditorialHeadlineOrCommentBlock(el: Element, prose: string): boolean 
     return false;
   }
 
-  // 检查是否处于评论正文容器内
-  let curr: Element | null = el;
-  for (let depth = 0; depth < 3 && curr; depth++) {
-    const cls = curr.getAttribute?.('class') ?? '';
-    const id = curr.getAttribute?.('id') ?? '';
-    const testId = curr.getAttribute?.('data-testid') ?? '';
-    if (
-      COMMENT_BODY_MARKER_RE.test(cls) ||
-      COMMENT_BODY_MARKER_RE.test(id) ||
-      COMMENT_BODY_MARKER_RE.test(testId)
-    ) {
-      const alphaWords = trimmed.match(/[\p{L}]{2,}/gu) ?? [];
-      if (alphaWords.length >= 2 && trimmed.length >= 8) return true;
-      if (isCjkDominant(trimmed) && trimmed.length >= 4) return true;
-      break;
+  // 检查是否处于评论正文容器内（同时跳过评论顶栏元数据行）
+  if (!el.closest?.('[class*="coral-comment-topBar"], [class*="coral-comment-actionBar"]')) {
+    let curr: Element | null = el;
+    for (let depth = 0; depth < 5 && curr; depth++) {
+      const cls = curr.getAttribute?.('class') ?? '';
+      const id = curr.getAttribute?.('id') ?? '';
+      const testId = curr.getAttribute?.('data-testid') ?? '';
+      if (
+        COMMENT_BODY_MARKER_RE.test(cls) ||
+        COMMENT_BODY_MARKER_RE.test(id) ||
+        COMMENT_BODY_MARKER_RE.test(testId)
+      ) {
+        const alphaWords = trimmed.match(/[\p{L}]{2,}/gu) ?? [];
+        if (alphaWords.length >= 2 && trimmed.length >= 8) return true;
+        if (isCjkDominant(trimmed) && trimmed.length >= 4) return true;
+        break;
+      }
+      curr = getParentOrShadowHost(curr);
     }
-    curr = getParentOrShadowHost(curr);
   }
 
   // 检查是否为独立文章标题链接块（自身为 <a> 或主干由单个 <a href> 承载）
@@ -1123,7 +1247,7 @@ export function scanTranslatableBlocks(
     return [];
   }
 
-  const allRoots: ParentNode[] = [searchRoot, ...collectOpenShadowRoots(searchRoot)];
+  const allRoots: ParentNode[] = [searchRoot, ...collectAccessibleSubroots(searchRoot)];
   const rawNodes: Element[] = [];
   for (const r of allRoots) {
     rawNodes.push(...Array.from(r.querySelectorAll(CANDIDATE_BLOCK_SELECTOR)));

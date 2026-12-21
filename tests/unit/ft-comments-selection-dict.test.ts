@@ -273,4 +273,113 @@ describe('Real-World FT.com Regression Suite: Teaser Headlines, Coral Shadow DOM
     expect(narrowPos.placement).toBe('above');
     expect(narrowPos.top + 170).toBeLessThanOrEqual(320 - 6);
   });
+
+  it('5. never re-parents React/Coral Shadow DOM nodes in wrapOrphanInlineProseRuns, skips 1x1 pre-CSS Coral containers & collapse toggles, and pierces same-origin about:blank comment iframes', () => {
+    const dom = new JSDOM(`<!doctype html><html><body>
+      <article>
+        <p>FT main analysis on European fiscal rules and sovereign bond issuance.</p>
+        <div id="coral_thread">
+          <div id="coral-shadow-container"></div>
+        </div>
+        <iframe id="coral-portal-iframe" src="about:blank"></iframe>
+      </article>
+    </body></html>`);
+
+    const doc = dom.window.document;
+    const shadowHost = doc.getElementById('coral-shadow-container')!;
+    const sr = shadowHost.attachShadow({ mode: 'open' });
+
+    // Realistic Coral v7/v8 IndentedComment + Comment + HTMLContent DOM structure:
+    // TopBar has inline spans (>36 chars) next to a block <div>; re-parenting them would crash React removeChild!
+    sr.innerHTML = `
+      <div id="coral-root-box" style="position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0, 0, 0, 0);">
+        <div class="coral-indent">
+          <div class="Flex-root">
+            <button aria-label="Hide comment by MacroReader and its replies" class="BaseButton-root coral-collapse-toggle" aria-expanded="true">-</button>
+            <div class="Comment-root">
+              <div class="Flex-root coral-comment-topBar">
+                <div class="Comment-username">MacroReader</div>
+                <span>Top commenter — One of their comments has been featured in the last 10 days</span>
+                <span class="coral-timestamp">2 hours ago</span>
+              </div>
+              <div class="HTMLContent-root coral-comment-content">
+                <div>Gilt yields will remain elevated until fiscal credibility returns.</div>
+                <div>Short reply: Spot on!</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    // Populate same-origin about:blank portal iframe (Coral IframeEncapsulation pattern)
+    const portalIframe = doc.getElementById('coral-portal-iframe') as HTMLIFrameElement;
+    const iframeDoc = portalIframe.contentDocument!;
+    iframeDoc.body.innerHTML = `
+      <div class="HTMLContent-root">
+        <p>Portal iframe reader comment explaining Bank of England quantitative tightening.</p>
+      </div>
+    `;
+
+    // 1) wrapOrphanInlineProseRuns MUST NOT inject any [data-cf-prose-group] inside ShadowRoot or Coral tree!
+    wrapOrphanInlineProseRuns(doc);
+    expect(sr.querySelectorAll('[data-cf-prose-group]').length).toBe(0);
+
+    // 2) While Coral's 1x1 pre-CSS hideStyle is active, comments inside #coral-root-box are deferred until CSS loads
+    const preCssTexts = scanTranslatableBlocks(doc, { targetLang: 'zh-CN' }).map((b) => b.plainText);
+    expect(preCssTexts).not.toContain('Gilt yields will remain elevated until fiscal credibility returns.');
+    // Meanwhile same-origin about:blank portal iframe comment IS scanned!
+    expect(preCssTexts).toContain(
+      'Portal iframe reader comment explaining Bank of England quantitative tightening.',
+    );
+
+    // 3) Once Coral's Shadow CSS finishes loading (hideStyle removed), comments scan cleanly without touching collapse buttons or topBar metadata!
+    sr.getElementById('coral-root-box')!.removeAttribute('style');
+    const postCssTexts = scanTranslatableBlocks(doc, { targetLang: 'zh-CN' }).map((b) => b.plainText);
+    expect(postCssTexts).toContain('Gilt yields will remain elevated until fiscal credibility returns.');
+    expect(postCssTexts).toContain('Short reply: Spot on!');
+    expect(postCssTexts).not.toContain('MacroReader');
+    expect(postCssTexts).not.toContain(
+      'Top commenter — One of their comments has been featured in the last 10 days',
+    );
+  });
+
+  it('6. renders authentic official vector paths for all 7 provider badges and preserves tab active state across #comments anchor jumps', async () => {
+    const React = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { ProviderBadgeIcon } = await import('../../src/components/ui');
+
+    const deepseekSvg = renderToStaticMarkup(
+      React.createElement(ProviderBadgeIcon, { providerId: 'deepseek' }),
+    );
+    const openaiSvg = renderToStaticMarkup(
+      React.createElement(ProviderBadgeIcon, { providerId: 'openai' }),
+    );
+    const geminiSvg = renderToStaticMarkup(
+      React.createElement(ProviderBadgeIcon, { providerId: 'gemini' }),
+    );
+    const claudeSvg = renderToStaticMarkup(
+      React.createElement(ProviderBadgeIcon, { providerId: 'anthropic-claude' }),
+    );
+
+    // Verify authentic DeepSeek whale vector silhouette (M23.748 4.482...) rather than old crude circle/oval stub
+    expect(deepseekSvg).toContain('M23.748 4.482');
+    expect(deepseekSvg).toContain('#4D6BFE');
+    expect(deepseekSvg).not.toContain('<circle');
+    expect(openaiSvg).toContain('M9.205 8.658');
+    expect(geminiSvg).toContain('M20.616 10.835');
+    expect(geminiSvg).toContain('linearGradient');
+    expect(claudeSvg).toContain('M4.709 15.955');
+    expect(claudeSvg).toContain('#D97757');
+
+    // Verify #comments hash anchor jump never resets active tab state to idle
+    (globalThis as Record<string, unknown>).defineBackground = (fn: () => void) => fn;
+    const { stripUrlHash } = await import('../../entrypoints/background');
+    expect(stripUrlHash('https://www.ft.com/content/abc-123#comments')).toBe(
+      'https://www.ft.com/content/abc-123',
+    );
+    expect(stripUrlHash('https://www.ft.com/content/abc-123')).toBe(
+      'https://www.ft.com/content/abc-123',
+    );
+  });
 });

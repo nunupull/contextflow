@@ -3466,6 +3466,182 @@ async function runBrowserE2E() {
         }
       },
     );
+
+    // --------------------------------------------------------
+    // Check 23: FT Slide-Out Comments Drawer Non-Collapse, Pre-CSS Coral ShadowRoot + about:blank Portal Iframe & Official DeepSeek Whale SVG
+    // --------------------------------------------------------
+    await runCheck(
+      'Check 23: FT Slide-Out Comments Drawer Event/Focus Isolation, Pre-CSS Coral ShadowRoot + about:blank Portal Iframe & Official Brand SVGs',
+      async () => {
+        const drawerPage = await context.newPage();
+        const popupCheckPage = await context.newPage();
+        const drawerErrors = attachErrorCollector(drawerPage);
+        try {
+          await drawerPage.setViewportSize({ width: 1360, height: 900 });
+          await drawerPage.goto(`${mock.origin}/ft-comments-drawer`, {
+            waitUntil: 'domcontentloaded',
+          });
+          await drawerPage.waitForSelector('#ft-drawer-p1', { timeout: 10000 });
+          await drawerPage.waitForTimeout(250);
+
+          // 1) Verify official DeepSeek whale vector path in Popup UI
+          await popupCheckPage.goto(`chrome-extension://${extensionId}/popup.html`, {
+            waitUntil: 'domcontentloaded',
+          });
+          await popupCheckPage.waitForSelector('[data-testid="cf-refine-card"]', { timeout: 8000 });
+          const iconCheck = await popupCheckPage.evaluate(() => {
+            const pathD =
+              document
+                .querySelector('[data-testid="cf-refine-card"] svg path')
+                ?.getAttribute('d') || '';
+            return {
+              hasOfficialWhalePath: pathD.startsWith('M23.748 4.482'),
+            };
+          });
+          assert(
+            iconCheck.hasOfficialWhalePath,
+            `Expected authentic official DeepSeek whale SVG path in Popup, got ${JSON.stringify(iconCheck)}`,
+          );
+
+          // Bring drawerPage back to foreground so Chromium does not background-throttle timers/animations
+          await popupCheckPage.close().catch(() => {});
+          await drawerPage.bringToFront();
+
+          // 2) Start article translation first, then click "View comments (3)" (<a href="#comments">) to open FT Comments Drawer
+          await drawerPage.keyboard.press('Alt+KeyA');
+          await waitForCondition(
+            async () =>
+              drawerPage.evaluate(() =>
+                Boolean(document.querySelector('#ft-drawer-p1 font.cf-web-trans')),
+              ),
+            { timeoutMs: 10000, label: 'FT drawer main article translated' },
+          );
+
+          await drawerPage.locator('#ft-open-comments-btn').click();
+
+          // Wait for Coral 1x1 pre-CSS box to clear (260ms) and auto-translate BOTH ShadowRoot comments and about:blank portal iframe comment
+          const autoCommentAudit = await waitForCondition(
+            async () =>
+              drawerPage.evaluate(() => {
+                const drawer = document.getElementById('ft-comments-drawer');
+                const sr = document.getElementById('coral-shadow-container')?.shadowRoot;
+                const portalDoc = (
+                  document.getElementById('coral-portal-iframe')
+                )?.contentDocument;
+                if (!drawer || !sr || !portalDoc) return null;
+                const c1Tr = sr.querySelector('#drawer-c1 font.cf-web-trans[data-cf-injected="1"]');
+                const c2Tr = sr.querySelector('#drawer-c2 font.cf-web-trans[data-cf-injected="1"]');
+                const portalTr = portalDoc.querySelector(
+                  '#portal-c1 font.cf-web-trans[data-cf-injected="1"]',
+                );
+                if (!c1Tr || !c2Tr || !portalTr) return null;
+                return {
+                  drawerOpen: drawer.getAttribute('data-open'),
+                  shadowProseGroups: sr.querySelectorAll('[data-cf-prose-group]').length,
+                  c1Text: (c1Tr.textContent || '').trim(),
+                  c2Text: (c2Tr.textContent || '').trim(),
+                  portalText: (portalTr.textContent || '').trim(),
+                  hash: window.location.hash,
+                };
+              }),
+            {
+              timeoutMs: 10000,
+              intervalMs: 90,
+              label: 'FT drawer Coral ShadowRoot + about:blank portal iframe auto-translated',
+            },
+          );
+
+          assert(
+            autoCommentAudit.drawerOpen === '1' &&
+              autoCommentAudit.shadowProseGroups === 0 &&
+              autoCommentAudit.hash === '#comments' &&
+              autoCommentAudit.c1Text.includes('欧洲主权债券拍卖') &&
+              autoCommentAudit.c2Text.includes('宏观经济剖析') &&
+              autoCommentAudit.portalText.includes('宏观经济治理'),
+            `FT drawer auto-translation audit failed: ${JSON.stringify(autoCommentAudit)}`,
+          );
+
+          // 3) Append a brand-new untranslated comment into the open drawer, then click ContextFlow's floating "译" ball:
+          //    Drawer MUST stay open (data-open="1"), main article translation MUST stay intact, and the new comment MUST translate!
+          await drawerPage.evaluate(() => {
+            const sr = document.getElementById('coral-shadow-container')?.shadowRoot;
+            const list = sr?.querySelector('.coral-comment-content');
+            const c3 = document.createElement('div');
+            c3.id = 'drawer-c3';
+            c3.textContent =
+              'Readers can seamlessly compare original prose with publication-grade translations.';
+            list?.appendChild(c3);
+          });
+
+          const floatDock = drawerPage.locator('[data-testid="cf-web-float-dock"]');
+          await floatDock.hover();
+          await drawerPage.locator('[data-testid="cf-web-float-ball"]').click();
+
+          const afterFloatClick = await waitForCondition(
+            async () =>
+              drawerPage.evaluate(() => {
+                const drawer = document.getElementById('ft-comments-drawer');
+                const sr = document.getElementById('coral-shadow-container')?.shadowRoot;
+                const c3Tr = sr?.querySelector('#drawer-c3 font.cf-web-trans[data-cf-injected="1"]');
+                const mainTr = document.querySelector('#ft-drawer-p1 font.cf-web-trans');
+                if (!c3Tr) return null;
+                return {
+                  drawerOpen: drawer?.getAttribute('data-open') || '0',
+                  mainStillTranslated: Boolean(mainTr),
+                  c3Text: (c3Tr.textContent || '').trim(),
+                };
+              }),
+            { timeoutMs: 8000, label: 'Catch-up comment translation on float ball click without drawer collapse' },
+          );
+
+          assert(
+            afterFloatClick.drawerOpen === '1' &&
+              afterFloatClick.mainStillTranslated &&
+              afterFloatClick.c3Text.includes('无缝对照原文'),
+            `Float ball click collapsed FT drawer or wiped article! ${JSON.stringify(afterFloatClick)}`,
+          );
+
+          // 4) Select text inside the drawer and click "✦ 精翻" -> Drawer MUST still stay open (data-open="1")!
+          await drawerPage.evaluate(() => {
+            const h3 = document.querySelector('#ft-comments-drawer h3');
+            if (!h3) return;
+            const range = document.createRange();
+            range.selectNodeContents(h3);
+            const sel = window.getSelection();
+            sel?.removeAllRanges();
+            sel?.addRange(range);
+            const r = h3.getBoundingClientRect();
+            h3.dispatchEvent(
+              new MouseEvent('mouseup', {
+                bubbles: true,
+                clientX: r.left + 20,
+                clientY: r.bottom - 2,
+              }),
+            );
+          });
+
+          const selBtn = drawerPage.locator('[data-testid="cf-web-selection-trigger"]');
+          await selBtn.waitFor({ state: 'visible', timeout: 5000 });
+          await selBtn.click();
+          await drawerPage.waitForSelector('[data-testid="cf-web-selection-popover"]', {
+            timeout: 5000,
+          });
+
+          const drawerStillOpenAfterSel = await drawerPage.evaluate(() =>
+            document.getElementById('ft-comments-drawer')?.getAttribute('data-open'),
+          );
+          assert(
+            drawerStillOpenAfterSel === '1' && drawerErrors.pageErrors.length === 0,
+            `Selection translate trigger collapsed FT comments drawer! open=${drawerStillOpenAfterSel}, errors=${drawerErrors.pageErrors.join(' | ')}`,
+          );
+
+          return 'FT Comments Drawer stayed open across #comments, float-ball catch-up & selection translate; pre-CSS Coral ShadowRoot + about:blank portal iframe translated; official DeepSeek whale SVG verified';
+        } finally {
+          await popupCheckPage.close().catch(() => {});
+          await drawerPage.close().catch(() => {});
+        }
+      },
+    );
   } finally {
     if (context) {
       await context.close().catch(() => {});

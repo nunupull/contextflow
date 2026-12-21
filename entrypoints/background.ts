@@ -117,6 +117,12 @@ export function isInjectableWebUrl(url?: string): boolean {
   return /^https?:\/\//i.test(url.trim());
 }
 
+export function stripUrlHash(url?: string): string {
+  if (!url) return '';
+  const hashIdx = url.indexOf('#');
+  return hashIdx >= 0 ? url.slice(0, hashIdx) : url;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -349,9 +355,13 @@ async function handleGetTabTranslateState(params: {
 
   if (typeof tabId === 'number' && isInjectableWebUrl(url) && typeof chrome !== 'undefined' && chrome.tabs?.sendMessage) {
     try {
-      const pingAck = (await chrome.tabs.sendMessage(tabId, {
-        type: 'PING_CONTENT_SCRIPT',
-      } satisfies BackgroundToClientMessage)) as ContentCommandAck | undefined;
+      const pingAck = (await chrome.tabs.sendMessage(
+        tabId,
+        {
+          type: 'PING_CONTENT_SCRIPT',
+        } satisfies BackgroundToClientMessage,
+        { frameId: 0 },
+      )) as ContentCommandAck | undefined;
       if (pingAck?.ok && pingAck.state) {
         const synced: WebpageTranslateState = {
           ...pingAck.state,
@@ -368,7 +378,7 @@ async function handleGetTabTranslateState(params: {
   }
 
   const cached = typeof tabId === 'number' ? tabStates.get(tabId) : undefined;
-  if (cached && (!url || cached.url === url)) {
+  if (cached && (!url || stripUrlHash(cached.url) === stripUrlHash(url))) {
     return okResponse(cached);
   }
 

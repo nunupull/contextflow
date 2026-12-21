@@ -438,6 +438,117 @@ function renderFtCoralPageHtml() {
 </html>`;
 }
 
+function renderFtCommentsDrawerPageHtml() {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>FT Markets — Gilt Auctions and Comments Drawer</title>
+  <style>
+    body { margin: 0; padding: 36px; font-family: Georgia, serif; background: #fff1e5; color: #33302e; }
+    .article-col { max-width: 660px; margin: 0 auto; }
+    #ft-open-comments-btn {
+      display: inline-block; margin-top: 18px; padding: 8px 16px; border-radius: 6px;
+      background: #262a33; color: #ffffff; text-decoration: none; font-family: sans-serif; font-size: 14px;
+    }
+    #ft-comments-drawer {
+      display: none; position: fixed; top: 0; right: 0; width: 460px; height: 100vh;
+      background: #ffffff; box-shadow: -8px 0 28px rgba(0, 0, 0, 0.22); padding: 20px;
+      box-sizing: border-box; overflow-y: auto; z-index: 9000;
+    }
+    #ft-comments-drawer[data-open="1"] { display: block; }
+  </style>
+</head>
+<body>
+  <main class="article-col">
+    <h1 id="ft-drawer-h1">Contextual Intelligence for Bilingual Web Reading</h1>
+    <p id="ft-drawer-p1">Traditional sentence-by-sentence machine translation loses document coherence because isolated lines lack domain grounding and unified terminology.</p>
+    <a id="ft-open-comments-btn" href="#comments">View comments (3)</a>
+  </main>
+
+  <aside id="ft-comments-drawer" data-open="0" tabindex="-1" role="dialog" aria-label="Comments">
+    <h3>Reader Comments</h3>
+    <div id="coral_thread">
+      <div id="coral-shadow-container"></div>
+    </div>
+    <iframe id="coral-portal-iframe" src="about:blank" style="width:100%;height:110px;border:none;"></iframe>
+  </aside>
+
+  <script>
+    (function () {
+      var drawer = document.getElementById('ft-comments-drawer');
+      var openBtn = document.getElementById('ft-open-comments-btn');
+      var coralMounted = false;
+
+      function closeDrawer() {
+        drawer.setAttribute('data-open', '0');
+      }
+
+      // Realistic outside-click & focusout dismissal (collapses drawer if any pointer/mouse/focus leaks from floating extension UI!)
+      document.addEventListener('pointerdown', function (e) {
+        if (drawer.getAttribute('data-open') !== '1') return;
+        if (e.target === openBtn || openBtn.contains(e.target)) return;
+        if (!drawer.contains(e.target)) closeDrawer();
+      });
+      document.addEventListener('mousedown', function (e) {
+        if (drawer.getAttribute('data-open') !== '1') return;
+        if (e.target === openBtn || openBtn.contains(e.target)) return;
+        if (!drawer.contains(e.target)) closeDrawer();
+      });
+      drawer.addEventListener('focusout', function (e) {
+        if (drawer.getAttribute('data-open') !== '1') return;
+        if (e.relatedTarget && !drawer.contains(e.relatedTarget)) {
+          closeDrawer();
+        }
+      });
+
+      openBtn.addEventListener('click', function () {
+        drawer.setAttribute('data-open', '1');
+        drawer.focus();
+        if (coralMounted) return;
+        coralMounted = true;
+
+        // 1) Mount Coral v7/v8 open ShadowRoot starting in 1x1 pre-CSS hideStyle, expanding 260ms later
+        var host = document.getElementById('coral-shadow-container');
+        var sr = host.attachShadow({ mode: 'open' });
+        var rootBox = document.createElement('div');
+        rootBox.id = 'coral-precss-box';
+        rootBox.setAttribute('style', 'position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0, 0, 0, 0);');
+        rootBox.innerHTML =
+          '<div class="coral-indent">' +
+            '<div class="Flex-root">' +
+              '<button aria-label="Hide comment by MacroReader and its replies" class="coral-collapse-toggle" aria-expanded="true">-</button>' +
+              '<div class="Comment-root">' +
+                '<div class="Flex-root coral-comment-topBar">' +
+                  '<div class="Comment-username">MacroReader</div>' +
+                  '<span>Top commenter — One of their comments has been featured in the last 10 days</span>' +
+                '</div>' +
+                '<div class="HTMLContent-root coral-comment-content">' +
+                  '<div id="drawer-c1">Higher term premiums are already reshaping European sovereign bond auctions this quarter.</div>' +
+                  '<div id="drawer-c2">Brilliant macroeconomic breakdown!</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+        sr.appendChild(rootBox);
+
+        // 2) Populate same-origin about:blank portal iframe (Coral IframeEncapsulation)
+        var portalFrame = document.getElementById('coral-portal-iframe');
+        if (portalFrame && portalFrame.contentDocument && portalFrame.contentDocument.body) {
+          portalFrame.contentDocument.body.innerHTML =
+            '<div class="HTMLContent-root"><p id="portal-c1">Coherent macroeconomic stewardship therefore requires independent statistical agencies, credible medium-term fiscal anchors, and resilient market microstructure rules.</p></div>';
+        }
+
+        setTimeout(function () {
+          rootBox.removeAttribute('style');
+        }, 260);
+      });
+    })();
+  </script>
+</body>
+</html>`;
+}
+
 // ============================================================
 // Tag-Preserving Deterministic Translation Helpers
 // ============================================================
@@ -1305,6 +1416,12 @@ export async function startMockServer() {
       if (pathname === '/ft-coral-page') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(renderFtCoralPageHtml());
+        return;
+      }
+
+      if (pathname === '/ft-comments-drawer') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(renderFtCommentsDrawerPageHtml());
         return;
       }
 

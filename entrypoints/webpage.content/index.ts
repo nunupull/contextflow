@@ -8,6 +8,7 @@
 
 import './style.css';
 import {
+  collectAccessibleSubroots,
   collectOpenShadowRoots,
   computeNonOccludingDictCardPosition,
   extractCleanSelectionText,
@@ -167,17 +168,31 @@ font.cf-web-trans[data-cf-injected="1"] a {
 
 function ensureShadowRootBilingualStyle(nodeInTree: Node): void {
   const root = nodeInTree.getRootNode?.();
-  if (!root || root === document || typeof (root as ShadowRoot).host === 'undefined') {
+  if (!root || root === document) {
     return;
   }
-  const sr = root as ShadowRoot;
-  if (sr.querySelector('style[data-cf-shadow-style="1"]')) {
+  const ownerDoc = nodeInTree.ownerDocument ?? document;
+  if (typeof (root as ShadowRoot).host !== 'undefined') {
+    const sr = root as ShadowRoot;
+    if (sr.querySelector('style[data-cf-shadow-style="1"]')) {
+      return;
+    }
+    const styleEl = ownerDoc.createElement('style');
+    styleEl.setAttribute('data-cf-shadow-style', '1');
+    styleEl.textContent = SHADOW_ROOT_BILINGUAL_CSS;
+    sr.appendChild(styleEl);
     return;
   }
-  const styleEl = document.createElement('style');
-  styleEl.setAttribute('data-cf-shadow-style', '1');
-  styleEl.textContent = SHADOW_ROOT_BILINGUAL_CSS;
-  sr.appendChild(styleEl);
+  if (root.nodeType === 9 && root !== document) {
+    const subDoc = root as Document;
+    if (subDoc.querySelector('style[data-cf-shadow-style="1"]')) {
+      return;
+    }
+    const styleEl = subDoc.createElement('style');
+    styleEl.setAttribute('data-cf-shadow-style', '1');
+    styleEl.textContent = SHADOW_ROOT_BILINGUAL_CSS;
+    (subDoc.head ?? subDoc.body ?? subDoc.documentElement)?.appendChild(styleEl);
+  }
 }
 
 function getComposedEventElement(e: Event): Element | null {
@@ -669,8 +684,10 @@ export function mountContextFlowWebpageEngine(): void {
   let mutationObserver: MutationObserver | null = null;
   let mutationTimer: ReturnType<typeof setTimeout> | null = null;
   let cleanupDynamicScrollListener: (() => void) | null = null;
+  let lastIncrementalDynamicTranslateAt = 0;
 
   const translatedElements = new Set<HTMLElement>();
+  const inFlightElements = new WeakSet<HTMLElement>();
   const memoryBlockTranslations = new Map<string, string>();
 
   const initialRoute = routeExpertHeuristic({
@@ -722,7 +739,7 @@ export function mountContextFlowWebpageEngine(): void {
   let latestWordbookTotal = 0;
 
   function getAllSearchRoots(): Array<Document | ShadowRoot> {
-    return [document, ...collectOpenShadowRoots(document)];
+    return [document, ...collectAccessibleSubroots(document)];
   }
 
   function unwrapAllWordTraces(
@@ -915,6 +932,24 @@ export function mountContextFlowWebpageEngine(): void {
     uiHost.setAttribute('data-contextflow-web', '1');
     uiHost.setAttribute('translate', 'no');
     uiHost.className = 'notranslate';
+    // 阻断所有交互与焦点事件向宿主页面冒泡，防止点击「译」悬浮球或「✦ 精翻」关闭 FT 等站点的滑出式评论抽屉
+    const isolatedEvents = [
+      'pointerdown',
+      'mousedown',
+      'pointerup',
+      'mouseup',
+      'click',
+      'dblclick',
+      'contextmenu',
+      'touchstart',
+      'touchend',
+      'focusin',
+    ] as const;
+    for (const evtName of isolatedEvents) {
+      uiHost.addEventListener(evtName, (ev) => {
+        ev.stopPropagation();
+      });
+    }
     (document.body ?? document.documentElement).appendChild(uiHost);
     return uiHost;
   }
@@ -950,10 +985,12 @@ export function mountContextFlowWebpageEngine(): void {
     }
     root.style.setProperty('--cf-font-scale', fontScaleStr);
 
-    // 同步开放 ShadowRoot（如 FT Coral 评论区）内部的模式与主题属性
-    for (const sr of collectOpenShadowRoots(document)) {
-      if (sr.host instanceof HTMLElement) {
-        sr.host.style.setProperty('--cf-font-scale', fontScaleStr);
+    // 同步开放 ShadowRoot 与同源门户 iframe（如 FT Coral 评论区）内部的模式与主题属性
+    for (const sr of collectAccessibleSubroots(document)) {
+      if (typeof (sr as ShadowRoot).host !== 'undefined' && (sr as ShadowRoot).host instanceof HTMLElement) {
+        ((sr as ShadowRoot).host as HTMLElement).style.setProperty('--cf-font-scale', fontScaleStr);
+      } else if ((sr as Document).documentElement) {
+        (sr as Document).documentElement.style.setProperty('--cf-font-scale', fontScaleStr);
       }
       const shadowBlocks = sr.querySelectorAll('[data-cf-translated="1"]');
       for (let i = 0; i < shadowBlocks.length; i++) {
@@ -1011,6 +1048,10 @@ export function mountContextFlowWebpageEngine(): void {
       statusPillEl.className = 'cf-web-status-pill notranslate';
       statusPillEl.setAttribute('data-cf-host', '1');
       statusPillEl.setAttribute('data-testid', 'cf-web-status-pill');
+      statusPillEl.addEventListener('mousedown', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+      });
 
       const dot = document.createElement('span');
       dot.className = 'cf-web-pill-dot';
@@ -1264,7 +1305,14 @@ export function mountContextFlowWebpageEngine(): void {
       floatBallEl.addEventListener('mouseenter', handleFloatMouseEnter);
       floatBallEl.addEventListener('mouseleave', handleFloatMouseLeave);
 
+      floatBallEl.addEventListener('mousedown', (e) => {
+        // 保持焦点留在页面原有评论抽屉/弹窗内部，防止焦点移出触发 focus-trap 自动收起抽屉
+        e.preventDefault();
+        e.stopPropagation();
+      });
+
       floatBallEl.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
         if (!floatDockEl || !floatBallEl || e.button !== 0) return;
         dragging = true;
         moved = false;
@@ -1317,7 +1365,7 @@ export function mountContextFlowWebpageEngine(): void {
           moved = false;
           return;
         }
-        handleUserToggleTrigger();
+        handleUserToggleTrigger('float-ball');
       });
 
       floatDockEl.appendChild(floatBallEl);
@@ -1382,6 +1430,9 @@ export function mountContextFlowWebpageEngine(): void {
     const el = block.element;
     if (!el || !el.isConnected) return;
 
+    const hostDoc = el.ownerDocument ?? document;
+    const hostWin = hostDoc.defaultView ?? window;
+
     // 移除同一段落可能存在的旧译文块，避免重复追加
     const existing = el.querySelectorAll('font.cf-web-trans[data-cf-injected="1"]');
     for (let i = 0; i < existing.length; i++) {
@@ -1389,11 +1440,11 @@ export function mountContextFlowWebpageEngine(): void {
     }
 
     const serialized = serializeParagraphWithMasks(el);
-    const fragment = reconstructTranslatedDom(document, translatedMaskedText, serialized.registry, {
+    const fragment = reconstructTranslatedDom(hostDoc, translatedMaskedText, serialized.registry, {
       recoverDroppedVoids: true,
     });
 
-    const transEl = document.createElement('font');
+    const transEl = hostDoc.createElement('font');
     transEl.className = 'notranslate cf-web-trans';
     transEl.setAttribute('translate', 'no');
     transEl.setAttribute('data-cf-injected', '1');
@@ -1403,18 +1454,34 @@ export function mountContextFlowWebpageEngine(): void {
       transEl.setAttribute('data-cf-rtl', '1');
     }
 
-    // 记录宿主段落原本的计算字号、行高与文字颜色，使“仅看译文”模式下标题与正文字号 100% 原汁原味
-    if (typeof window.getComputedStyle === 'function') {
+    // 在首次写入 data-cf-translated 之前保存宿主段落原本的字号、行高与颜色，避免仅译文模式下二次刷新读到 0px/transparent
+    if (typeof hostWin.getComputedStyle === 'function') {
       try {
-        const cs = window.getComputedStyle(el);
-        if (cs.fontSize && cs.fontSize !== '0px') {
-          transEl.style.setProperty('--cf-host-fs', cs.fontSize);
+        if (!el.dataset.cfOrigFs && !el.hasAttribute('data-cf-translated')) {
+          const cs = hostWin.getComputedStyle(el);
+          if (cs.fontSize && cs.fontSize !== '0px') {
+            el.dataset.cfOrigFs = cs.fontSize;
+          }
+          if (cs.lineHeight && cs.lineHeight !== '0px' && cs.lineHeight !== '0') {
+            el.dataset.cfOrigLh = cs.lineHeight;
+          }
+          if (
+            cs.color &&
+            cs.color !== 'rgba(0, 0, 0, 0)' &&
+            cs.color !== 'transparent' &&
+            !/\/\s*0\s*\)$/.test(cs.color)
+          ) {
+            el.dataset.cfOrigColor = cs.color;
+          }
         }
-        if (cs.lineHeight && cs.lineHeight !== '0px') {
-          transEl.style.setProperty('--cf-host-lh', cs.lineHeight);
+        if (el.dataset.cfOrigFs) {
+          transEl.style.setProperty('--cf-host-fs', el.dataset.cfOrigFs);
         }
-        if (cs.color && cs.color !== 'rgba(0, 0, 0, 0)') {
-          transEl.style.setProperty('--cf-host-color', cs.color);
+        if (el.dataset.cfOrigLh) {
+          transEl.style.setProperty('--cf-host-lh', el.dataset.cfOrigLh);
+        }
+        if (el.dataset.cfOrigColor) {
+          transEl.style.setProperty('--cf-host-color', el.dataset.cfOrigColor);
         }
       } catch {
         // ignore detached style query
@@ -1465,9 +1532,15 @@ export function mountContextFlowWebpageEngine(): void {
 
       const markedBlocks = root.querySelectorAll('[data-cf-translated]');
       for (let i = 0; i < markedBlocks.length; i++) {
-        markedBlocks[i].removeAttribute('data-cf-translated');
-        markedBlocks[i].removeAttribute('data-cf-block-id');
-        markedBlocks[i].removeAttribute('data-cf-block-mode');
+        const mb = markedBlocks[i] as HTMLElement;
+        mb.removeAttribute('data-cf-translated');
+        mb.removeAttribute('data-cf-block-id');
+        mb.removeAttribute('data-cf-block-mode');
+        if (mb.dataset) {
+          delete mb.dataset.cfOrigFs;
+          delete mb.dataset.cfOrigLh;
+          delete mb.dataset.cfOrigColor;
+        }
       }
 
       if (root !== document) {
@@ -1479,6 +1552,7 @@ export function mountContextFlowWebpageEngine(): void {
     }
     unwrapOrphanInlineProseRuns(document);
     translatedElements.clear();
+    lastIncrementalDynamicTranslateAt = 0;
 
     state.active = false;
     state.phase = 'idle';
@@ -1529,7 +1603,9 @@ export function mountContextFlowWebpageEngine(): void {
 
     const targetLang = settings.translation.targetLang;
     for (const block of blocksToProcess) {
-      if (block.element.hasAttribute('data-cf-translated')) continue;
+      if (block.element.hasAttribute('data-cf-translated') || inFlightElements.has(block.element)) {
+        continue;
+      }
       const serialized = serializeParagraphWithMasks(block.element);
       if (!serialized.maskedText.trim()) continue;
       const memKey = `${targetLang}|${state.resolvedExpertId || 'auto'}|${serialized.maskedText}`;
@@ -1539,6 +1615,7 @@ export function mountContextFlowWebpageEngine(): void {
         state.translatedBlocks += 1;
         state.cachedBlocks = (state.cachedBlocks ?? 0) + 1;
       } else {
+        inFlightElements.add(block.element);
         prepared.push({
           block,
           maskedText: serialized.maskedText,
@@ -1598,16 +1675,22 @@ export function mountContextFlowWebpageEngine(): void {
         }
         state.cachedBlocks = (state.cachedBlocks ?? 0) + (res.data.cachedParagraphHits || 0);
 
-        for (const item of batch) {
-          const translated = res.data.translations[item.block.id];
-          if (translated) {
-            memoryBlockTranslations.set(item.memKey, translated);
-            injectBlockTranslation(item.block, translated);
-            state.translatedBlocks += 1;
-            completedContext.push({
-              source: item.block.plainText,
-              translation: translated,
-            });
+        try {
+          for (const item of batch) {
+            const translated = res.data.translations[item.block.id];
+            if (translated) {
+              memoryBlockTranslations.set(item.memKey, translated);
+              injectBlockTranslation(item.block, translated);
+              state.translatedBlocks += 1;
+              completedContext.push({
+                source: item.block.plainText,
+                translation: translated,
+              });
+            }
+          }
+        } finally {
+          for (const item of batch) {
+            inFlightElements.delete(item.block.element);
           }
         }
 
@@ -1624,24 +1707,53 @@ export function mountContextFlowWebpageEngine(): void {
     stopMutationWatcher();
     if (!document.body || typeof MutationObserver === 'undefined') return;
 
-    const observedShadowRoots = new WeakSet<ShadowRoot>();
+    const observedSubroots = new WeakSet<ParentNode>();
+    const observedCommentBoxes = new WeakSet<Element>();
     const observeOptions: MutationObserverInit = {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['style', 'class', 'hidden'],
+      attributeFilter: ['style', 'class', 'hidden', 'open', 'aria-expanded'],
+    };
+
+    let commentResizeObserver: ResizeObserver | null = null;
+    const attachCommentResizeTargets = (): void => {
+      if (typeof ResizeObserver === 'undefined') return;
+      if (!commentResizeObserver) {
+        commentResizeObserver = new ResizeObserver(() => {
+          if (!state.active || epoch !== runEpoch) return;
+          scheduleIncrementalRescan(90);
+        });
+      }
+      const selector =
+        '#comments, #coral_thread, #coral-shadow-container, [id*="coral"], [class*="o-comments"], [class*="coral-stream"], iframe';
+      for (const r of [document, ...collectAccessibleSubroots(document)]) {
+        const boxes = r.querySelectorAll(selector);
+        for (let i = 0; i < boxes.length; i++) {
+          const box = boxes[i];
+          if (!observedCommentBoxes.has(box)) {
+            observedCommentBoxes.add(box);
+            commentResizeObserver.observe(box);
+          }
+        }
+      }
     };
 
     const attachNewShadowRoots = (): boolean => {
       if (!mutationObserver) return false;
       let attachedNew = false;
-      for (const sr of collectOpenShadowRoots(document)) {
-        if (!observedShadowRoots.has(sr)) {
-          observedShadowRoots.add(sr);
-          mutationObserver.observe(sr, observeOptions);
+      for (const sr of collectAccessibleSubroots(document)) {
+        if (!observedSubroots.has(sr)) {
+          observedSubroots.add(sr);
+          const targetNode =
+            typeof (sr as Document).body === 'object' && (sr as Document).body
+              ? (sr as Document).body
+              : sr;
+          mutationObserver.observe(targetNode, observeOptions);
           attachedNew = true;
         }
       }
+      attachCommentResizeTargets();
       return attachedNew;
     };
 
@@ -1657,12 +1769,14 @@ export function mountContextFlowWebpageEngine(): void {
         }).filter((b) => !b.element.hasAttribute('data-cf-translated'));
         if (freshBlocks.length === 0) return;
         const orderedFresh = prioritizeViewportBlocks(freshBlocks);
+        lastIncrementalDynamicTranslateAt = Date.now();
         state.totalBlocks += orderedFresh.length;
         state.phase = 'translating';
         renderStatusPill();
         void translateBlockQueue(orderedFresh, epoch, digest, activeAbortController.signal)
           .then(() => {
             if (epoch === runEpoch && state.active) {
+              lastIncrementalDynamicTranslateAt = Date.now();
               state.phase = 'ready';
               renderStatusPill();
               reportStateToBackground();
@@ -1723,9 +1837,11 @@ export function mountContextFlowWebpageEngine(): void {
     mutationObserver.observe(document.body, observeOptions);
     attachNewShadowRoots();
 
-    // 针对滚动到底部才懒挂载 el.attachShadow({ mode: 'open' }) 的评论组件（如 FT Coral Talk，attachShadow 本身不触发外层 DOM MutationObserver）
+    // 针对滚动到底部或点击「View comments」才异步加载脚本与 GraphQL 评论流的组件（如 FT Coral Talk），设置多阶段跟进扫描
     let scrollThrottleTimer: ReturnType<typeof setTimeout> | null = null;
-    const onScrollOrCommentExpand = (): void => {
+    const stagedClickTimers = new Set<ReturnType<typeof setTimeout>>();
+
+    const onScrollExpand = (): void => {
       if (!state.active || epoch !== runEpoch) return;
       if (scrollThrottleTimer !== null) return;
       scrollThrottleTimer = setTimeout(() => {
@@ -1734,20 +1850,43 @@ export function mountContextFlowWebpageEngine(): void {
         if (attachNewShadowRoots()) {
           scheduleIncrementalRescan(80);
         } else {
-          scheduleIncrementalRescan(240);
+          scheduleIncrementalRescan(220);
         }
-      }, 260);
+      }, 240);
     };
 
-    window.addEventListener('scroll', onScrollOrCommentExpand, { passive: true });
-    document.addEventListener('click', onScrollOrCommentExpand, { passive: true });
+    const onPageClickExpand = (ev: MouseEvent): void => {
+      if (!state.active || epoch !== runEpoch) return;
+      const target = getComposedEventElement(ev);
+      if (target?.closest?.('[data-cf-host]')) return;
+      for (const delay of [180, 750, 1800, 3200]) {
+        const tid = setTimeout(() => {
+          stagedClickTimers.delete(tid);
+          if (!state.active || epoch !== runEpoch) return;
+          attachNewShadowRoots();
+          scheduleIncrementalRescan(60);
+        }, delay);
+        stagedClickTimers.add(tid);
+      }
+    };
+
+    window.addEventListener('scroll', onScrollExpand, { passive: true });
+    document.addEventListener('click', onPageClickExpand, { passive: true });
     cleanupDynamicScrollListener = () => {
       if (scrollThrottleTimer !== null) {
         clearTimeout(scrollThrottleTimer);
         scrollThrottleTimer = null;
       }
-      window.removeEventListener('scroll', onScrollOrCommentExpand);
-      document.removeEventListener('click', onScrollOrCommentExpand);
+      for (const tid of stagedClickTimers) {
+        clearTimeout(tid);
+      }
+      stagedClickTimers.clear();
+      if (commentResizeObserver) {
+        commentResizeObserver.disconnect();
+        commentResizeObserver = null;
+      }
+      window.removeEventListener('scroll', onScrollExpand);
+      document.removeEventListener('click', onPageClickExpand);
     };
   }
 
@@ -1757,6 +1896,7 @@ export function mountContextFlowWebpageEngine(): void {
     }
     const controller = new AbortController();
     activeAbortController = controller;
+    lastIncrementalDynamicTranslateAt = 0;
 
     try {
       // 同步最新配置
@@ -1946,8 +2086,88 @@ export function mountContextFlowWebpageEngine(): void {
     return getStateSnapshot();
   }
 
-  function handleUserToggleTrigger(): void {
+  function triggerCatchUpForFreshViewportBlocks(
+    source: 'float-ball' | 'shortcut' = 'float-ball',
+  ): boolean {
+    if (
+      !state.active ||
+      (state.phase !== 'ready' && state.phase !== 'translating') ||
+      !activeAbortController ||
+      translatedElements.size === 0
+    ) {
+      return false;
+    }
+    wrapOrphanInlineProseRuns(document);
+    const freshBlocks = scanTranslatableBlocks(document, {
+      targetLang: settings.translation.targetLang,
+    }).filter((b) => !b.element.hasAttribute('data-cf-translated'));
+    if (freshBlocks.length === 0) {
+      // 若用户刚打开评论抽屉且动态观察器在过去 1.8 秒内已自动完成新评论翻译，此时首次点击悬浮「译」按钮唤醒进度胶囊确认即可，避免误将整页清空还原
+      if (
+        source === 'float-ball' &&
+        lastIncrementalDynamicTranslateAt > 0 &&
+        Date.now() - lastIncrementalDynamicTranslateAt < 1800
+      ) {
+        lastIncrementalDynamicTranslateAt = 0;
+        renderStatusPill();
+        statusPillEl?.removeAttribute('data-collapsed');
+        scheduleStatusPillAutoCollapse(2000);
+        return true;
+      }
+      return false;
+    }
+
+    const vh = window.innerHeight || 800;
+    const visibleFresh = freshBlocks.filter((b) => {
+      try {
+        const r = b.element.getBoundingClientRect();
+        return r.bottom > 0 && r.top < vh;
+      } catch {
+        return false;
+      }
+    });
+    if (visibleFresh.length === 0) return false;
+
+    const notYetQueued = freshBlocks.filter((b) => !inFlightElements.has(b.element));
+    if (notYetQueued.length === 0) {
+      // 新展开的评论块已由 MutationObserver 送入后台翻译队列中，保持任务继续并唤醒状态胶囊提示进度，绝不误触发整页还原
+      renderStatusPill();
+      statusPillEl?.removeAttribute('data-collapsed');
+      return true;
+    }
+
+    const epoch = runEpoch;
+    const ordered = prioritizeViewportBlocks(notYetQueued);
+    state.totalBlocks += ordered.length;
+    state.phase = 'translating';
+    renderStatusPill();
+    reportStateToBackground();
+    void translateBlockQueue(ordered, epoch, state.digest, activeAbortController.signal)
+      .then(() => {
+        if (epoch === runEpoch && state.active) {
+          state.phase = 'ready';
+          renderStatusPill();
+          reportStateToBackground();
+        }
+      })
+      .catch(() => {
+        for (const b of ordered) {
+          inFlightElements.delete(b.element);
+        }
+        if (epoch === runEpoch && state.active) {
+          state.phase = 'ready';
+          renderStatusPill();
+        }
+      });
+    return true;
+  }
+
+  function handleUserToggleTrigger(source: 'float-ball' | 'shortcut' = 'shortcut'): void {
     if (state.active) {
+      // 若页面已完成首轮精翻，但用户刚展开评论抽屉（当前视口内出现全新的未翻译评论块）后点击了「译」，优先补翻新展开内容而非整页清空还原
+      if (triggerCatchUpForFreshViewportBlocks(source)) {
+        return;
+      }
       restoreOriginalDom();
       reportStateToBackground();
     } else {
@@ -3084,7 +3304,7 @@ export function mountContextFlowWebpageEngine(): void {
     }
 
     e.preventDefault();
-    handleUserToggleTrigger();
+    handleUserToggleTrigger('shortcut');
   });
 
   // 3. 鼠标点词查词监听（支持 click / dblclick / alt-click 三种零干扰触发模式）
@@ -3409,6 +3629,10 @@ export function mountContextFlowWebpageEngine(): void {
       btn.style.left = `${clampedBtnX}px`;
       btn.style.top = `${clampedBtnY}px`;
 
+      btn.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+      });
       btn.addEventListener('mousedown', (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
