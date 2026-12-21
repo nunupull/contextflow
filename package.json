@@ -28,7 +28,7 @@
   },
   "devDependencies": {
     "@thedutchcoder/postcss-rem-to-px": "^0.0.2",
-    "@types/chrome": "^0.0.312",
+    "@types/chrome": "^0.3.10",
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
