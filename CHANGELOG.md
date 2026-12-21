@@ -9,6 +9,9 @@
 - **已译页面展开新评论时的智能补翻**：当正文已完成双语翻译、用户新展开评论区（当前视口出现未翻译评论段落）并点击右侧「译」按钮时，自动原地补翻新展开的评论内容，不再误将整页已译正文清空还原。
 - **模型服务商官方矢量徽标重绘**：将弹窗与设置页中的 DeepSeek、OpenAI、Google Gemini、Anthropic Claude、SiliconFlow、Groq 与 Ollama 服务图标全部更换为标准品牌矢量路径，解决原有手绘鲸鱼等图标粗糙失真的问题。
 
+- **服务容错与长页稳定性加固**：为 OpenAI 兼容接口补充 `429/502/503/504` 瞬时限流退避重试（遵循 `Retry-After` 响应头），提升 L2 补修输出预算至 `4096` 并支持过长批次自动二分降级；对页面标题、摘要与术语元数据做注入清洗；将已译节点追踪迁移至 `WeakSet<HTMLElement>` 并实现按文档序的滑动上下文与单批次故障隔离；为弹窗与设置页补齐 React `ErrorBoundary` 兜底。
+- **工程门禁与评测夹具**：将持续集成与发布工作流迁移至 `.github/workflows/` 使其在仓库原生生效，新增离线脏网页评测夹具（`tests/unit/dirty-dom-eval-harness.test.ts`）、隐私说明（`PRIVACY.md`）、安全策略（`SECURITY.md`）与贡献指南（`CONTRIBUTING.md`），升级 `scripts/check-release.mjs` 扫描打包产物与常见密钥模式。
+
 ### 数据兼容性
 - 从 `1.0.0`～`1.0.2` 覆盖升级后，已保存的 API Key、自定义专家规则、段落缓存与本地生词本数据均完整保留。
 
@@ -31,7 +34,7 @@
 
 ### 工程与发布
 - **单源版本号与发版门禁**：`wxt.config.ts` 与设置页改为直接读取 `package.json` 版本号，新增 `npm run verify:release` 自动核对 `package.json`、`package-lock.json`、构建产物 `manifest.json`、`CHANGELOG.md` 与 Git 标签的一致性。
-- **构建环境说明修正与自动化工作流**：修正源码构建环境要求为 Node.js `>=22.12.0`（推荐 Node.js 24 LTS）；新增 GitHub Actions 持续集成（`docs/workflows/ci.yml`）与标签自动打包发布工作流（`docs/workflows/release.yml`），并在 Releases 页面提供免构建的 `contextflow-v1.0.1-chrome-mv3.zip` 与 SHA-256 校验文件。
+- **构建环境说明修正与自动化工作流**：修正源码构建环境要求为 Node.js `>=22.12.0`（推荐 Node.js 24 LTS）；新增 GitHub Actions 持续集成（`.github/workflows/ci.yml`）与标签自动打包发布工作流（`.github/workflows/release.yml`），并在 Releases 页面提供免构建的 `contextflow-v1.0.1-chrome-mv3.zip` 与 SHA-256 校验文件。
 - **数据兼容性**：从 `1.0.0` 覆盖升级后，已保存的 API Key、自定义专家规则与本地生词本数据均原样保留，无需手动迁移。
 
 ## [1.0.0] - 2026-12-18

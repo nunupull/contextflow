@@ -71,17 +71,45 @@ if (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME) {
   );
 }
 
+for (const wf of ['.github/workflows/ci.yml', '.github/workflows/release.yml']) {
+  const wfPath = path.join(ROOT, wf);
+  check(
+    fs.existsSync(wfPath) && fs.statSync(wfPath).size > 80,
+    `Missing or empty workflow file: ${wf}`,
+  );
+}
+
 const secretPatterns = [
-  { name: 'OpenAI/DeepSeek key', re: /\bsk-[A-Za-z0-9]{20,}\b/ },
+  { name: 'OpenAI/Anthropic/DeepSeek key', re: /\b(?:sk-proj-|sk-svcacct-|sk-ant-|sk-)[A-Za-z0-9_-]{20,}\b/ },
   { name: 'Groq key', re: /\bgsk_[A-Za-z0-9]{20,}\b/ },
   { name: 'Google API key', re: /\bAIza[0-9A-Za-z_-]{35}\b/ },
-  { name: 'Local Windows user path', re: /[A-Za-z]:\\Users\\nunup/i },
+  { name: 'GitHub token', re: /\b(?:ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,})\b/ },
+  { name: 'AWS access key', re: /\bAKIA[0-9A-Z]{16}\b/ },
+  {
+    name: 'Personal OS home path',
+    re: /(?:[A-Za-z]:[\\/]Users[\\/](?!Public\b|Default\b|All Users\b|runneradmin\b|YourName\b|username\b|user\b)[A-Za-z0-9._-]+|\/Users\/(?!Shared\b|runner\b|username\b|user\b)[A-Za-z0-9._-]+)/i,
+  },
 ];
+
+function walkOutputFiles(dir, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) walkOutputFiles(full, out);
+    else if (/\.(js|css|html|json)$/i.test(ent.name)) out.push(full);
+  }
+  return out;
+}
 
 try {
   const tracked = execSync('git ls-files', { cwd: ROOT, encoding: 'utf8' })
     .split(/\r?\n/)
-    .filter((f) => f && /\.(ts|tsx|js|mjs|json|md|yml|yaml|html|css)$/i.test(f));
+    .filter(
+      (f) =>
+        f &&
+        f !== 'scripts/check-release.mjs' &&
+        /\.(ts|tsx|js|mjs|json|md|yml|yaml|html|css)$/i.test(f),
+    );
   for (const rel of tracked) {
     const abs = path.join(ROOT, rel);
     if (!fs.existsSync(abs)) continue;
@@ -96,6 +124,15 @@ try {
     for (const pat of secretPatterns) {
       if (pat.re.test(text)) {
         errors.push(`Potential ${pat.name} detected in tracked file: ${rel}`);
+      }
+    }
+  }
+  for (const abs of walkOutputFiles(path.join(ROOT, '.output', 'chrome-mv3'))) {
+    const rel = path.relative(ROOT, abs).replace(/\\/g, '/');
+    const text = fs.readFileSync(abs, 'utf8');
+    for (const pat of secretPatterns) {
+      if (pat.re.test(text)) {
+        errors.push(`Potential ${pat.name} detected in built bundle: ${rel}`);
       }
     }
   }

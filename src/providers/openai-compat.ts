@@ -124,18 +124,63 @@ export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
 
     const timeoutMs = options.timeoutMs ?? this.defaultTimeoutMs;
     const startedAt = Date.now();
+    const maxRetries = 2;
+
+    const sleepWithSignal = (ms: number, sig?: AbortSignal): Promise<void> =>
+      new Promise((resolve, reject) => {
+        if (sig?.aborted) {
+          reject(new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        const timer = setTimeout(() => {
+          sig?.removeEventListener('abort', onAbort);
+          resolve();
+        }, ms);
+        const onAbort = (): void => {
+          clearTimeout(timer);
+          reject(new DOMException('Aborted', 'AbortError'));
+        };
+        sig?.addEventListener('abort', onAbort, { once: true });
+      });
+
+    const parseRetryAfterMs = (headerVal: string | null, attempt: number): number => {
+      if (headerVal) {
+        const secs = Number(headerVal);
+        if (Number.isFinite(secs) && secs > 0) {
+          return Math.min(8000, Math.round(secs * 1000));
+        }
+      }
+      return Math.min(6000, 600 * Math.pow(2, attempt));
+    };
+
+    const isTransientStatus = (status: number): boolean =>
+      status === 429 || status === 502 || status === 503 || status === 504;
 
     return executeWithLlmHardTimeout({
       timeoutMs,
       callerSignal: options.signal,
       networkErrorMessage: `无法连接到 ${this.profile.name} 接口，请检查网络或接口地址。`,
       run: async (signal) => {
-        let response = await this.fetchImpl(url, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(body),
-          signal,
-        });
+        const sendWithTransientRetry = async (reqBody: Record<string, unknown>): Promise<Response> => {
+          let attempt = 0;
+          while (true) {
+            const resp = await this.fetchImpl(url, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify(reqBody),
+              signal,
+            });
+            if (isTransientStatus(resp.status) && attempt < maxRetries) {
+              const delayMs = parseRetryAfterMs(resp.headers.get('retry-after'), attempt);
+              attempt += 1;
+              await sleepWithSignal(delayMs, signal);
+              continue;
+            }
+            return resp;
+          }
+        };
+
+        let response = await sendWithTransientRetry(body);
 
         if (response.status === 400 && hadExtensionFields) {
           const firstDetail = await safeReadErrorBody(response);
@@ -150,12 +195,7 @@ export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
             fallbackBody.max_tokens = fallbackBody.max_completion_tokens;
             delete fallbackBody.max_completion_tokens;
           }
-          response = await this.fetchImpl(url, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(fallbackBody),
-            signal,
-          });
+          response = await sendWithTransientRetry(fallbackBody);
         }
 
         if (!response.ok) {

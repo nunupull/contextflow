@@ -1,0 +1,39 @@
+name: 缺陷报告 / Bug Report
+description: 反馈漏翻、排版错乱、查词异常或接口兼容问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: ContextFlow 版本与浏览器版本
+      placeholder: "例如：ContextFlow v1.0.3 / Chrome 134 / Windows 11"
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: 问题网页链接或脱敏 DOM 片段
+      placeholder: "https://..."
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请描述触发该问题的具体操作步骤（使用的模型服务商、是否开启精翻、是否处于评论区或特定排版区域）。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为与实际现象
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已确认日志与截图中不包含任何个人 API Key 或私密令牌
+          required: true

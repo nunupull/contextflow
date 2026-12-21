@@ -686,7 +686,8 @@ export function mountContextFlowWebpageEngine(): void {
   let cleanupDynamicScrollListener: (() => void) | null = null;
   let lastIncrementalDynamicTranslateAt = 0;
 
-  const translatedElements = new Set<HTMLElement>();
+  let translatedElements = new WeakSet<HTMLElement>();
+  let translatedElementCount = 0;
   const inFlightElements = new WeakSet<HTMLElement>();
   const memoryBlockTranslations = new Map<string, string>();
 
@@ -1498,7 +1499,10 @@ export function mountContextFlowWebpageEngine(): void {
       el.setAttribute('data-cf-block-mode', state.displayMode);
     }
     el.appendChild(transEl);
-    translatedElements.add(el);
+    if (!translatedElements.has(el)) {
+      translatedElements.add(el);
+      translatedElementCount += 1;
+    }
   }
 
   function stopMutationWatcher(): void {
@@ -1551,7 +1555,8 @@ export function mountContextFlowWebpageEngine(): void {
       }
     }
     unwrapOrphanInlineProseRuns(document);
-    translatedElements.clear();
+    translatedElements = new WeakSet<HTMLElement>();
+    translatedElementCount = 0;
     lastIncrementalDynamicTranslateAt = 0;
 
     state.active = false;
@@ -1635,8 +1640,23 @@ export function mountContextFlowWebpageEngine(): void {
       batches.push(prepared.slice(i, i + batchSize));
     }
 
-    const completedContext: Array<{ source: string; translation: string }> = [];
+    const batchContextByIndex: Array<Array<{ source: string; translation: string }>> = new Array(
+      batches.length,
+    );
+    const batchErrors: string[] = [];
     let nextBatchIdx = 0;
+
+    const getDocumentOrderPreceding = (beforeIdx: number): Array<{ source: string; translation: string }> => {
+      const collected: Array<{ source: string; translation: string }> = [];
+      for (let idx = beforeIdx - 1; idx >= 0 && collected.length < 3; idx--) {
+        const prevItems = batchContextByIndex[idx];
+        if (!prevItems || prevItems.length === 0) continue;
+        for (let k = prevItems.length - 1; k >= 0 && collected.length < 3; k--) {
+          collected.unshift(prevItems[k]);
+        }
+      }
+      return collected;
+    };
 
     const worker = async (): Promise<void> => {
       while (nextBatchIdx < batches.length) {
@@ -1647,47 +1667,52 @@ export function mountContextFlowWebpageEngine(): void {
 
         const nextBatch = batches[currentIdx + 1];
         const lookahead = nextBatch ? nextBatch.slice(0, 2).map((b) => b.block.plainText) : [];
-        const preceding = completedContext.slice(-3);
-
-        const res = await sendRuntimeMessage({
-          type: 'WEBPAGE_TRANSLATE_BATCH',
-          url: window.location.href,
-          title: document.title,
-          sourceLang: settings.translation.sourceLang,
-          targetLang: settings.translation.targetLang,
-          digest,
-          precedingContext: preceding,
-          items: batch.map((item) => ({ id: item.block.id, text: item.maskedText })),
-          lookaheadContext: lookahead,
-        });
-
-        if (epoch !== runEpoch || signal.aborted) return;
-
-        if (!res.ok) {
-          throw new Error(res.error.message);
-        }
-
-        if (res.data.resolvedExpertId) {
-          state.resolvedExpertId = res.data.resolvedExpertId;
-        }
-        if (res.data.resolvedExpertBadge) {
-          state.resolvedExpertBadge = res.data.resolvedExpertBadge;
-        }
-        state.cachedBlocks = (state.cachedBlocks ?? 0) + (res.data.cachedParagraphHits || 0);
+        const preceding = getDocumentOrderPreceding(currentIdx);
 
         try {
+          const res = await sendRuntimeMessage({
+            type: 'WEBPAGE_TRANSLATE_BATCH',
+            url: window.location.href,
+            title: document.title,
+            sourceLang: settings.translation.sourceLang,
+            targetLang: settings.translation.targetLang,
+            digest,
+            precedingContext: preceding,
+            items: batch.map((item) => ({ id: item.block.id, text: item.maskedText })),
+            lookaheadContext: lookahead,
+          });
+
+          if (epoch !== runEpoch || signal.aborted) return;
+
+          if (!res.ok) {
+            batchErrors.push(res.error.message || '批次翻译失败');
+            continue;
+          }
+
+          if (res.data.resolvedExpertId) {
+            state.resolvedExpertId = res.data.resolvedExpertId;
+          }
+          if (res.data.resolvedExpertBadge) {
+            state.resolvedExpertBadge = res.data.resolvedExpertBadge;
+          }
+          state.cachedBlocks = (state.cachedBlocks ?? 0) + (res.data.cachedParagraphHits || 0);
+
+          const doneEntries: Array<{ source: string; translation: string }> = [];
           for (const item of batch) {
             const translated = res.data.translations[item.block.id];
             if (translated) {
               memoryBlockTranslations.set(item.memKey, translated);
               injectBlockTranslation(item.block, translated);
               state.translatedBlocks += 1;
-              completedContext.push({
+              doneEntries.push({
                 source: item.block.plainText,
                 translation: translated,
               });
             }
           }
+          batchContextByIndex[currentIdx] = doneEntries;
+        } catch (err) {
+          batchErrors.push(err instanceof Error ? err.message : String(err));
         } finally {
           for (const item of batch) {
             inFlightElements.delete(item.block.element);
@@ -1701,6 +1726,15 @@ export function mountContextFlowWebpageEngine(): void {
 
     const workers = Array.from({ length: Math.min(concurrency, batches.length) }, () => worker());
     await Promise.all(workers);
+
+    if (batchErrors.length > 0 && state.translatedBlocks === 0) {
+      throw new Error(batchErrors[0]);
+    }
+    if (batchErrors.length > 0) {
+      state.error = `有 ${batchErrors.length} 个段落批次翻译失败（${batchErrors[0]}），其余段落已完成`;
+      renderStatusPill();
+      reportStateToBackground();
+    }
   }
 
   function startDynamicDomMutationWatcher(epoch: number, digest: SemanticDigest | undefined): void {
@@ -2093,7 +2127,7 @@ export function mountContextFlowWebpageEngine(): void {
       !state.active ||
       (state.phase !== 'ready' && state.phase !== 'translating') ||
       !activeAbortController ||
-      translatedElements.size === 0
+      translatedElementCount === 0
     ) {
       return false;
     }
