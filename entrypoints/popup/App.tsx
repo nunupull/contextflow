@@ -262,34 +262,24 @@ export const App: React.FC = () => {
     };
   }, [targetTab.id]);
 
-  // 翻译进行中时的轻量轮询兜底，确保进度条与摘要徽章丝滑更新
+  // 翻译进行中时的轻量轮询兜底（隐藏时自动跳过）
   useEffect(() => {
-    if (
-      !targetTab.id ||
-      (!tabState.active &&
-        tabState.phase !== 'analyzing' &&
-        tabState.phase !== 'translating')
-    ) {
-      return;
-    }
-
-    const timer = window.setInterval(async () => {
+    if (!targetTab.id || (!tabState.active && tabState.phase !== 'analyzing' && tabState.phase !== 'translating')) return;
+    const poll = async () => {
+      if (document.hidden) return;
       const [stateRes, telemetryRes, cacheRes] = await Promise.all([
-        sendRuntimeMessage({
-          type: 'GET_TAB_TRANSLATE_STATE',
-          tabId: targetTab.id,
-          url: targetTab.url,
-          title: targetTab.title,
-        }),
+        sendRuntimeMessage({ type: 'GET_TAB_TRANSLATE_STATE', tabId: targetTab.id, url: targetTab.url, title: targetTab.title }),
         sendRuntimeMessage({ type: 'GET_TELEMETRY' }),
         sendRuntimeMessage({ type: 'GET_CACHE_STATS' }),
       ]);
       if (stateRes.ok) setTabState(stateRes.data);
       if (telemetryRes.ok) setTelemetry(telemetryRes.data);
       if (cacheRes.ok) setCacheStats(cacheRes.data);
-    }, 650);
-
-    return () => window.clearInterval(timer);
+    };
+    const onVis = () => { if (!document.hidden) void poll(); };
+    document.addEventListener('visibilitychange', onVis);
+    const timer = window.setInterval(() => { void poll(); }, 650);
+    return () => { document.removeEventListener('visibilitychange', onVis); window.clearInterval(timer); };
   }, [targetTab.id, targetTab.url, targetTab.title, tabState.active, tabState.phase]);
 
   const applySettingsPatch = useCallback(

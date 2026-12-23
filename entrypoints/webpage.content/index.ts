@@ -8,9 +8,11 @@
 
 import './style.css';
 import {
+  buildWordLookupPayload,
   collectAccessibleSubroots,
   collectOpenShadowRoots,
   computeNonOccludingDictCardPosition,
+  createHoverPrewarmController,
   extractCleanSelectionText,
   extractConciseWordGloss,
   extractPageSemanticSkeleton,
@@ -3109,9 +3111,7 @@ export function mountContextFlowWebpageEngine(): void {
       repositionCardIfAuto();
     };
 
-    // Stage 1: 'fast' (< 100ms 秒出本地缓存或有道柯林斯权威双解)
-    void sendRuntimeMessage({
-      type: 'LOOKUP_WORD',
+    const lookupBase = {
       word: hit.word,
       sentence: hit.sentence,
       sentenceTranslation: hit.sentenceTranslation,
@@ -3120,8 +3120,9 @@ export function mountContextFlowWebpageEngine(): void {
       sourceLang: settings.translation.sourceLang,
       targetLang: settings.translation.targetLang,
       digest: state.digest,
-      stage: 'fast',
-    }).then((fastRes) => {
+    };
+    // Stage 1: 'fast' (< 100ms 出本地缓存或权威双解，支持悬停预热瞬时命中)
+    void sendRuntimeMessage(buildWordLookupPayload({ ...lookupBase, stage: 'fast' })).then((fastRes) => {
       if (seq !== dictLookupSeq || !card.isConnected) return;
 
       const needAiStage =
@@ -3161,19 +3162,8 @@ export function mountContextFlowWebpageEngine(): void {
         return;
       }
 
-      // Stage 2: 'ai-context' (渐进填充本文语境精准定意或多语种释义)
-      void sendRuntimeMessage({
-        type: 'LOOKUP_WORD',
-        word: hit.word,
-        sentence: hit.sentence,
-        sentenceTranslation: hit.sentenceTranslation,
-        pageUrl: window.location.href,
-        pageTitle: document.title,
-        sourceLang: settings.translation.sourceLang,
-        targetLang: settings.translation.targetLang,
-        digest: state.digest,
-        stage: 'ai-context',
-      }).then((aiRes) => {
+      // Stage 2: 'ai-context' (渐进填充本文语境定意或多语种释义)
+      void sendRuntimeMessage(buildWordLookupPayload({ ...lookupBase, stage: 'ai-context' })).then((aiRes) => {
         if (seq !== dictLookupSeq || !card.isConnected) {
           // 若用户已连续点击下一个词关闭旧浮卡，但旧词的页内留痕仍存活，后台静默就地升级为 AI 精准语境微注
           if (
@@ -3341,17 +3331,26 @@ export function mountContextFlowWebpageEngine(): void {
     handleUserToggleTrigger('shortcut');
   });
 
-  // 3. 鼠标点词查词监听（支持 click / dblclick / alt-click 三种零干扰触发模式）
-  document.addEventListener(
-    'pointerdown',
-    (e) => {
-      if (e.button !== 0) return;
-      lastPointerDownX = e.clientX;
-      lastPointerDownY = e.clientY;
-      lastPointerDownAt = Date.now();
+  // 3. 鼠标悬停静默预热（115ms 减速停顿预查词典、skipAutoSave 零生词本污染）与点词查词监听
+  const hoverPrewarm = createHoverPrewarmController({
+    resolveHit: (x, y, target) => hitTestWordAtPoint(x, y, target),
+    onPrewarm: (hit) => {
+      void sendRuntimeMessage(buildWordLookupPayload({ word: hit.word, sentence: hit.sentence, sentenceTranslation: hit.sentenceTranslation, pageUrl: window.location.href, pageTitle: document.title, sourceLang: settings.translation.sourceLang, targetLang: settings.translation.targetLang, digest: state.digest, stage: 'fast', skipAutoSave: true }));
     },
-    true,
-  );
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (document.hidden || e.buttons !== 0 || dictCardEl || !settings.dictionary.enabled || settings.dictionary.triggerMode === 'off') return;
+    const target = getComposedEventElement(e);
+    if (target?.closest?.('[data-cf-host]')) { hoverPrewarm.cancel(); return; }
+    hoverPrewarm.onPointerMove(e.clientX, e.clientY, target);
+  }, { passive: true });
+  document.addEventListener('pointerdown', (e) => {
+    hoverPrewarm.cancel();
+    if (e.button !== 0) return;
+    lastPointerDownX = e.clientX;
+    lastPointerDownY = e.clientY;
+    lastPointerDownAt = Date.now();
+  }, true);
 
   document.addEventListener('click', (e) => {
     const target = getComposedEventElement(e);

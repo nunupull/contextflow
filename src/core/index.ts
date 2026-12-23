@@ -8,4 +8,5 @@ export * from './skeleton';
 export * from './preflight';
 export * from './translator';
 export * from './dictionary';
+export * from './word-hover-prewarm';
 export * from './wordbook-export';

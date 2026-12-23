@@ -8,6 +8,7 @@
 
 import {
   buildHeuristicDigest,
+  createSingleflightMap,
   enrichWordWithLlmContext,
   mergeDictionaryEntries,
   normalizeLookupWord,
@@ -99,6 +100,7 @@ interface CachedSentenceWordContext {
 
 const SENTENCE_CONTEXT_LRU_MAX = 300;
 const sentenceWordContextLru = new Map<string, CachedSentenceWordContext>();
+const authoritativeLookupFlight = createSingleflightMap<DictionaryEntry | null>();
 
 function touchSentenceWordContextLru(key: string, val: CachedSentenceWordContext): void {
   if (sentenceWordContextLru.has(key)) {
@@ -909,16 +911,14 @@ export async function handleClientMessage(
           baseEntry = (await getCachedDictionaryEntry(word, targetLang)) ?? null;
         }
         if (!baseEntry) {
-          baseEntry = await lookupAuthoritativeDictionary(word, {
-            baseOverride: settings.dictionary.apiBaseUrlOverride,
+          const sfKey = `${targetLang}|${settings.dictionary.apiBaseUrlOverride || ''}|${word}`;
+          baseEntry = await authoritativeLookupFlight.run(sfKey, async () => {
+            const fetched = await lookupAuthoritativeDictionary(word, { baseOverride: settings.dictionary.apiBaseUrlOverride });
+            if (fetched && settings.cache.enabled && (fetched.meanings.length > 0 || fetched.ukPhonetic || fetched.usPhonetic)) {
+              await setCachedDictionaryEntry(word, fetched, targetLang);
+            }
+            return fetched;
           });
-          if (
-            baseEntry &&
-            settings.cache.enabled &&
-            (baseEntry.meanings.length > 0 || baseEntry.ukPhonetic || baseEntry.usPhonetic)
-          ) {
-            await setCachedDictionaryEntry(word, baseEntry, targetLang);
-          }
         }
 
         const hadBaseLexicalContent = Boolean(baseEntry && baseEntry.meanings.length > 0);
