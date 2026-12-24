@@ -93,8 +93,8 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
           </h3>
           {entry.rawQueriedWord &&
             entry.rawQueriedWord.toLowerCase() !== entry.word.toLowerCase() && (
-              <span className="cf-mono text-[12px] text-[var(--cf-muted)]">
-                {`原词 ${entry.rawQueriedWord}`}
+              <span className="text-[12px] text-[var(--cf-muted)]">
+                原词 <span className="cf-mono">{entry.rawQueriedWord}</span>
               </span>
             )}
         </div>
@@ -186,7 +186,7 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
 
         <span className="opacity-35">·</span>
 
-        <span className="cf-mono text-[12.5px]">{`查过 ${entry.lookupCount} 次`}</span>
+        <span className="text-[12.5px]">{`查过 ${entry.lookupCount} 次`}</span>
 
         {collinsCount > 0 && (
           <>
@@ -307,8 +307,8 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
                     </p>
                   )}
 
-                  <div className="cf-mono mt-[8px] flex flex-wrap items-center gap-[8px] text-[12px] text-[var(--cf-muted)]">
-                    {ctx.hostname && <span>{ctx.hostname}</span>}
+                  <div className="mt-[8px] flex flex-wrap items-center gap-[8px] text-[12px] text-[var(--cf-muted)]">
+                    {ctx.hostname && <span className="cf-mono">{ctx.hostname}</span>}
                     {ctx.hostname && <span className="opacity-35">·</span>}
                     {safeUrl ? (
                       <a
@@ -326,7 +326,7 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
                     {ctx.capturedAt > 0 && (
                       <>
                         <span className="opacity-35">·</span>
-                        <span>{formatWordbookDate(ctx.capturedAt)}</span>
+                        <span className="cf-mono">{formatWordbookDate(ctx.capturedAt)}</span>
                       </>
                     )}
                   </div>

@@ -180,7 +180,8 @@ body {
 }
 
 .cf-mono {
-  font-family: "JetBrains Mono", Consolas, monospace;
+  font-family: "JetBrains Mono", Consolas, "Noto Sans SC",
+    "Segoe UI Variable Text", "PingFang SC", "Microsoft YaHei UI", monospace;
   font-variant-numeric: tabular-nums;
 }
 

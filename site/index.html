@@ -63,8 +63,8 @@
         0 24px 18px 0 rgba(24, 23, 21, 0.03),
         0 42px 24px 0 rgba(24, 23, 21, 0.015);
       --font-serif: "Newsreader", "Noto Serif SC", Georgia, serif;
-      --font-sans: "IBM Plex Sans", "Noto Sans SC", "Segoe UI Variable Text", sans-serif;
-      --font-mono: "JetBrains Mono", Consolas, monospace;
+      --font-sans: "IBM Plex Sans", "Noto Sans SC", "Segoe UI Variable Text", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+      --font-mono: "JetBrains Mono", Consolas, "Noto Sans SC", "Segoe UI Variable Text", "PingFang SC", "Microsoft YaHei UI", monospace;
     }
 
     html[data-theme="evening"] {
@@ -185,19 +185,12 @@
       align-items: center;
     }
 
-    .eyebrow {
-      font-size: 12px;
-      font-weight: 500;
-      letter-spacing: 0.06em;
-      color: var(--accent);
-    }
-
     h1 {
-      margin: 16px 0 20px;
+      margin: 0 0 20px;
       font-family: var(--font-serif);
       font-size: clamp(36px, 4.2vw, 48px);
       font-weight: 600;
-      line-height: 1.12;
+      line-height: 1.14;
       letter-spacing: -0.03em;
       color: var(--ink);
       font-optical-sizing: auto;
@@ -206,17 +199,24 @@
     .lead {
       margin: 0;
       font-size: 16px;
-      line-height: 1.74;
+      line-height: 1.76;
       color: var(--ink-2);
       max-width: 48ch;
     }
 
     .hero-actions {
-      margin: 28px 0 38px;
+      margin: 28px 0 0;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       gap: 22px;
+    }
+
+    .hero-note {
+      margin: 18px 0 0;
+      font-size: 13px;
+      line-height: 1.6;
+      color: var(--muted);
     }
 
     .btn-primary {
@@ -238,29 +238,6 @@
       font-weight: 500;
       border-bottom: 1px solid var(--rule-strong);
       padding-bottom: 2px;
-    }
-
-    .metrics {
-      border-top: 1px solid var(--rule-strong);
-      padding-top: 20px;
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 20px;
-    }
-
-    .metric-val {
-      font-family: var(--font-serif);
-      font-size: 27px;
-      font-weight: 500;
-      line-height: 1.1;
-      letter-spacing: -0.02em;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .metric-lbl {
-      margin-top: 5px;
-      font-size: 12.5px;
-      color: var(--muted);
     }
 
     .specimen-sheet {
@@ -381,16 +358,11 @@
       margin-bottom: 28px;
     }
 
-    .stage-heading {
-      display: flex;
-      align-items: baseline;
-      gap: 14px;
-    }
-
-    .stage-heading h2 {
+    .stage-bar h2 {
       margin: 0;
       font-size: 16px;
       font-weight: 600;
+      color: var(--ink);
     }
 
     .stage-controls {
@@ -507,6 +479,10 @@
       margin-top: 6px;
       font-size: 12.5px;
       color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
     }
 
     .marg-ctx {
@@ -538,45 +514,47 @@
 
     .principles-section {
       border-top: 1px solid var(--rule-strong);
-    }
-
-    .principle-row {
-      display: grid;
-      grid-template-columns: 8fr 32fr 60fr;
-      gap: 24px;
-      align-items: baseline;
-      padding: 20px 0;
       border-bottom: 1px solid var(--rule);
-      transition: opacity 160ms ease;
+      padding: 36px 0;
     }
 
-    .principles-section:has(.principle-row:hover) .principle-row:not(:hover) {
-      opacity: 0.42;
+    .principles-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 36px;
+      align-items: start;
     }
 
-    .p-num { font-size: 12.5px; color: var(--muted); }
+    .principle-item {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
 
     .p-title {
+      margin: 0;
       font-family: var(--font-serif);
       font-size: 19px;
-      font-weight: 500;
+      font-weight: 600;
+      line-height: 1.35;
+      color: var(--ink);
     }
 
     .p-desc {
+      margin: 0;
       font-size: 14.5px;
-      line-height: 1.68;
+      line-height: 1.72;
       color: var(--ink-2);
     }
 
     .gallery-section {
-      padding: 44px 0 40px;
+      padding: 40px 0 44px;
     }
 
     .gallery-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
       gap: 28px;
-      margin-top: 18px;
     }
 
     figure {
@@ -626,7 +604,7 @@
 
     @media (max-width: 920px) {
       .container { padding: 0 22px 56px; }
-      .hero, .stage-grid, .principle-row, .gallery-grid { grid-template-columns: 1fr; gap: 24px; }
+      .hero, .stage-grid, .principles-grid, .gallery-grid { grid-template-columns: 1fr; gap: 24px; }
       .marginalia-col { border-left: none; border-top: 1px solid var(--rule-strong); padding: 20px 0 0; }
     }
   </style>
@@ -652,47 +630,32 @@
         <span class="brand-ver mono">v1.0.3</span>
       </a>
       <nav aria-label="站内导航">
-        <a href="#live-stage">在线试读</a>
-        <a href="#principles">工作机制</a>
-        <a href="https://github.com/nunupull/contextflow/blob/main/README.en.md">English Docs</a>
+        <a href="#live-stage">试读</a>
+        <a href="#principles">原理</a>
         <a href="https://github.com/nunupull/contextflow/blob/main/README.md">中文文档</a>
-        <a href="./llms.txt">llms.txt</a>
+        <a href="https://github.com/nunupull/contextflow/blob/main/README.en.md">English</a>
         <button id="theme-toggle" class="theme-btn" type="button">夜读</button>
-        <a class="primary" href="https://github.com/nunupull/contextflow/releases">下载扩展 (.zip)</a>
+        <a class="primary" href="https://github.com/nunupull/contextflow/releases">下载扩展</a>
       </nav>
     </header>
 
     <section class="hero">
       <div>
-        <div class="eyebrow mono">CHROME &amp; EDGE MV3 · 自有密钥直连 · 本地词库</div>
-        <h1>保留原版排印与公式的<br />外文双语精读器。</h1>
+        <h1>保留原版排印与公式的<br />外文双语精读器</h1>
         <p class="lead">
-          先通读全文锁定领域术语，再在原段落旁无损嫁接双语译文；鼠标悬停静默预热词典，单击原位留痕，连同上下文原句自动沉淀至本地生词本。
+          翻译前先通读全文统一专业术语，译文直接排在原段落下方，保留原网页的数学公式、代码与超链接。遇到生词点一下即可查看当前语境下的释义，并连同原句收进本地单词本。
         </p>
         <div class="hero-actions">
           <a class="btn-primary" href="https://github.com/nunupull/contextflow/releases">安装 Chrome / Edge 扩展</a>
-          <a class="link-quiet" href="#live-stage">在下方点击生词试读</a>
+          <a class="link-quiet" href="https://github.com/nunupull/contextflow">查看 GitHub 源码</a>
         </div>
-        <div class="metrics">
-          <div>
-            <div class="metric-val">&lt; 30 ms</div>
-            <div class="metric-lbl">悬停预热查词响应</div>
-          </div>
-          <div>
-            <div class="metric-val">100%</div>
-            <div class="metric-lbl">公式与超链接无损保留</div>
-          </div>
-          <div>
-            <div class="metric-val">0 中转</div>
-            <div class="metric-lbl">自有密钥直连与本地存储</div>
-          </div>
-        </div>
+        <p class="hero-note">适用于 Chrome 与 Edge · 自备 API Key 直连，词库与译文缓存仅保存在本地</p>
       </div>
 
-      <div class="specimen-sheet" aria-label="实机精读排版样张">
+      <div class="specimen-sheet" aria-label="双语精读预览">
         <div class="specimen-head">
-          <span class="mono" style="color: var(--muted);">NOEMA · ESSAY SPECIMEN</span>
-          <span class="specimen-tag"><span class="status-dot"></span>人文社科 · 术语已锁定</span>
+          <span class="mono" style="color: var(--muted);">noemamag.com</span>
+          <span class="specimen-tag"><span class="status-dot"></span>双语对照</span>
         </div>
         <p class="specimen-en">
           <span class="dropcap">W</span>hen contemporary philosophers examine how
@@ -710,19 +673,16 @@
       </div>
     </section>
 
-    <section class="stage-section" id="live-stage" aria-label="在线双语与原位边注试读台">
+    <section class="stage-section" id="live-stage" aria-label="双语试读与点词释义">
       <div class="stage-bar">
-        <div class="stage-heading">
-          <span class="mono" style="font-size: 12px; color: var(--muted);">01</span>
-          <h2>在线交互试读 · 点击下划线术语观察右侧原位边注与页内留痕</h2>
-        </div>
+        <h2>试读样章</h2>
         <div class="stage-controls">
           <div class="segmented" id="mode-switch">
             <button class="active" data-mode="bilingual" type="button">双语对照</button>
             <button data-mode="trans" type="button">仅看译文</button>
             <button data-mode="orig" type="button">原文</button>
           </div>
-          <button class="quiet-btn" id="btn-clear" type="button">重置留痕</button>
+          <button class="quiet-btn" id="btn-clear" type="button">清除标注</button>
         </div>
       </div>
 
@@ -760,38 +720,36 @@
       </div>
     </section>
 
-    <section class="principles-section" id="principles" aria-label="核心工作机制">
-      <div class="principle-row">
-        <span class="p-num mono">01</span>
-        <span class="p-title">全文语境先行锁定</span>
-        <span class="p-desc">首段翻译前先提取全篇领域与核心术语表，固定系统提示词前缀稳定命中服务端缓存，消除长文前后译名摇摆与重复计费。</span>
-      </div>
-      <div class="principle-row">
-        <span class="p-num mono">02</span>
-        <span class="p-title">克隆嫁接无损排印</span>
-        <span class="p-desc">仅在原段落节点旁增量挂载译文，完整保留超链接、首字下沉、KaTeX 与 MathJax 数学公式，在严格 CSP 站点零报错运行。</span>
-      </div>
-      <div class="principle-row">
-        <span class="p-num mono">03</span>
-        <span class="p-title">原位留痕与本地词库</span>
-        <span class="p-desc">鼠标悬停 115ms 静默预热词典、单击在正文旁留下轻量词义微注，自动连同原文例句写入本地 IndexedDB，随时导出 Anki 与 Markdown。</span>
+    <section class="principles-section" id="principles" aria-label="工作原理">
+      <div class="principles-grid">
+        <div class="principle-item">
+          <h3 class="p-title">先读全文，再翻段落</h3>
+          <p class="p-desc">首段动笔前先提取整篇文章的学科背景与核心术语表，避免长文前后译名摇摆，同时复用服务端前缀缓存降低接口开销。</p>
+        </div>
+        <div class="principle-item">
+          <h3 class="p-title">不动原网页排版与公式</h3>
+          <p class="p-desc">译文紧贴原段落插入，不改写原始 DOM 结构，完整保留超链接、行内代码、KaTeX 与 MathJax 数学公式。</p>
+        </div>
+        <div class="principle-item">
+          <h3 class="p-title">点词即查，原句入库</h3>
+          <p class="p-desc">点击正文生词即可查看贴合当前上下文的释义，并在词旁留下简短注记；查过的词连同原句自动存入本地词库，支持导出 Anki 与 Markdown。</p>
+        </div>
       </div>
     </section>
 
     <section class="gallery-section" aria-label="实机界面截图">
-      <div class="micro-label mono">02 · 实机界面</div>
       <div class="gallery-grid">
         <figure>
           <div class="fig-frame">
             <img src="./images/after-stem-cards.png" alt="ContextFlow preserving math formulas and clickable option cards" />
           </div>
-          <figcaption>复杂公式、行内代码与交互卡片无损保留</figcaption>
+          <figcaption>数理网页实测：保留数学公式、行内代码与可点击选项卡片</figcaption>
         </figure>
         <figure>
           <div class="fig-frame">
             <img src="./images/wordbook.png" alt="ContextFlow local wordbook with editorial lexicon layout and provenance quotes" />
           </div>
-          <figcaption>本地精读词典台 · 原句溯源、闪卡温习与 Anki / Markdown 导出</figcaption>
+          <figcaption>本地单词本：记录查词所在的网页原句，支持闪卡复习与 Anki / Markdown 导出</figcaption>
         </figure>
       </div>
     </section>
@@ -804,7 +762,10 @@
         <a href="https://nunupull.github.io/cure/">Cure</a> ·
         <a href="https://nunupull.github.io/meteor-studio/">Meteor Studio</a>
       </div>
-      <div class="mono"><a href="https://github.com/nunupull/contextflow">github.com/nunupull/contextflow</a> · MIT</div>
+      <div class="mono">
+        <a href="https://github.com/nunupull/contextflow">github.com/nunupull/contextflow</a> ·
+        <a href="./llms.txt">llms.txt</a> · MIT
+      </div>
     </footer>
   </div>
 
@@ -858,19 +819,22 @@
       const box = document.getElementById('marginalia');
       box.textContent = '';
       const entry = DICT[activeKey] || DICT.agency;
+      const metaRow = node('div', 'marg-phon');
+      metaRow.append(
+        node('span', 'mono', entry.phon),
+        node('span', '', entry.domain)
+      );
       box.append(
-        node('div', 'micro-label', '原位边注 \u00b7 ' + entry.domain),
         node('h3', 'marg-word', entry.word),
-        node('div', 'marg-phon mono', entry.phon + ' \u00b7 ' + entry.gloss),
+        metaRow,
         node('div', 'marg-ctx', entry.ctx),
         node('p', 'marg-def', entry.def)
       );
-      const summary = node('div', 'marg-saved mono');
-      const items = Array.from(saved.entries()).map(([k, n]) => k + ' (' + n + '\u00d7)').join(' \u00b7 ');
+      const summary = node('div', 'marg-saved');
+      const items = Array.from(saved.entries()).map(([k, n]) => k + ' (' + n + ')').join(' · ');
       summary.append(
-        document.createTextNode('本地生词本已沉淀 '),
-        node('strong', '', String(saved.size)),
-        document.createTextNode(' 词 \u00b7 ' + items)
+        document.createTextNode('已记入本地单词本：'),
+        node('span', 'mono', items)
       );
       box.append(summary);
     }

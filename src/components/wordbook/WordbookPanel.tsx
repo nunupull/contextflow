@@ -177,7 +177,7 @@ export const WordbookPanel: React.FC<WordbookPanelProps> = ({
     <div data-testid="cf-panel-wordbook" className="flex flex-col gap-[18px]">
       {/* 1. 单行出版级统计与导出操作带（零五联统计盒、零灰色说明小字） */}
       <section className="flex flex-wrap items-center justify-between gap-[14px] border-b border-[var(--cf-border)] pb-[14px]">
-        <div className="cf-mono flex flex-wrap items-center gap-[10px] text-[12.5px] text-[var(--cf-muted)]">
+        <div className="flex flex-wrap items-center gap-[10px] text-[12.5px] text-[var(--cf-muted)]">
           <button
             type="button"
             onClick={() => setActiveFilter('all')}
