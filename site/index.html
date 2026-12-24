@@ -134,11 +134,6 @@
       letter-spacing: -0.02em;
     }
 
-    .brand-ver {
-      font-size: 12px;
-      color: var(--muted);
-    }
-
     nav {
       display: flex;
       flex-wrap: wrap;
@@ -212,13 +207,6 @@
       gap: 22px;
     }
 
-    .hero-note {
-      margin: 18px 0 0;
-      font-size: 13px;
-      line-height: 1.6;
-      color: var(--muted);
-    }
-
     .btn-primary {
       display: inline-flex;
       align-items: center;
@@ -259,19 +247,8 @@
     }
 
     .specimen-tag {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
       color: var(--accent);
       font-weight: 500;
-    }
-
-    .status-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 999px;
-      background: var(--accent);
-      display: inline-block;
     }
 
     .specimen-en {
@@ -323,15 +300,6 @@
       font-size: 14.5px;
       line-height: 1.7;
       color: var(--ink-2);
-    }
-
-    .specimen-formula {
-      margin-top: 18px;
-      padding-top: 16px;
-      border-top: 1px solid var(--rule);
-      font-family: var(--font-serif);
-      font-size: 15.5px;
-      line-height: 1.68;
     }
 
     .math-chip {
@@ -627,7 +595,6 @@
           <path d="M 106.98 136.4 C 98.93 131.19 98.93 124.81 106.98 119.6 L 122.57 109.52 C 125.94 107.34 130.06 107.34 133.43 109.52 L 149.02 119.6 C 157.07 124.81 157.07 131.19 149.02 136.4 L 133.43 146.48 C 130.06 148.66 125.94 148.66 122.57 146.48 Z" fill="currentColor"/>
         </svg>
         <strong>ContextFlow</strong>
-        <span class="brand-ver mono">v1.0.3</span>
       </a>
       <nav aria-label="站内导航">
         <a href="#live-stage">试读</a>
@@ -649,27 +616,23 @@
           <a class="btn-primary" href="https://github.com/nunupull/contextflow/releases">安装 Chrome / Edge 扩展</a>
           <a class="link-quiet" href="https://github.com/nunupull/contextflow">查看 GitHub 源码</a>
         </div>
-        <p class="hero-note">适用于 Chrome 与 Edge · 自备 API Key 直连，词库与译文缓存仅保存在本地</p>
       </div>
 
       <div class="specimen-sheet" aria-label="双语精读预览">
         <div class="specimen-head">
           <span class="mono" style="color: var(--muted);">noemamag.com</span>
-          <span class="specimen-tag"><span class="status-dot"></span>双语对照</span>
+          <span class="specimen-tag">双语对照</span>
         </div>
         <p class="specimen-en">
           <span class="dropcap">W</span>hen contemporary philosophers examine how
           <span class="term-unit"><span class="word-hl">agency</span><span class="inline-trace">主体能动性</span></span>
-          emerges across human institutions and technical infrastructure, they treat it as a distributed capacity rather than an isolated mental state.
+          emerges across human institutions and technical infrastructure, they treat it as a distributed capacity demanding long-term
+          <span class="term-unit"><span class="word-hl">stewardship</span><span class="inline-trace">跨代看护</span></span>
+          rather than an isolated mental state.
         </p>
         <p class="specimen-zh">
-          当代哲学家考察「主体能动性」如何在人类制度与技术基础设施之间涌现时，将其视为一种分布式能力，而非孤立的个体心智状态。
+          当代哲学家考察「主体能动性」如何在人类制度与技术基础设施之间涌现时，将其视为一种需要长期「跨代看护」的分布式能力，而非孤立的个体心智状态。
         </p>
-        <div class="specimen-formula">
-          Preserving the <span class="term-unit"><span class="word-hl">invariant</span><span class="inline-trace">不变量</span></span>
-          <span class="math-chip">E[R<sub>t</sub> | s<sub>t</sub>]</span> under discount factor
-          <span class="math-chip">&gamma; &isin; (0, 1)</span> prevents variance collapse during amortized inference.
-        </div>
       </div>
     </section>
 
@@ -690,28 +653,28 @@
         <div class="essay-col">
           <div>
             <p class="essay-p-en">
-              In distributed philosophy, scholars examine how
-              <span class="live-term selected" data-term="agency">agency</span>
-              emerges across human institutions and technical infrastructure, demanding coherent
-              <span class="live-term" data-term="stewardship">stewardship</span>
-              across generations rather than residing inside an isolated mind.
-            </p>
-            <p class="essay-p-zh">
-              在分布式哲学讨论中，学者考察主体能动性如何在人类制度与技术基础设施之间涌现，呼唤跨世代的连贯治理守护，而不仅停留在孤立的个体心智内部。
-            </p>
-          </div>
-          <div>
-            <p class="essay-p-en">
-              When approximating a policy gradient with discount factor
+              When approximating a policy gradient under discount factor
               <span class="math-chip">&gamma; &isin; (0, 1)</span>, preserving the
-              <span class="live-term" data-term="invariant">invariant</span>
-              <span class="math-chip">E[R<sub>t</sub> | s<sub>t</sub>]</span>
+              <span class="live-term selected" data-term="invariant">invariant</span>
+              expectation <span class="math-chip">E[R<sub>t</sub> | s<sub>t</sub>]</span>
               prevents variance collapse during
               <span class="live-term" data-term="amortized">amortized</span>
               inference.
             </p>
             <p class="essay-p-zh">
-              在使用折扣因子 <span class="math-chip">&gamma; &isin; (0, 1)</span> 近似策略梯度时，保持不变量 <span class="math-chip">E[R<sub>t</sub> | s<sub>t</sub>]</span> 可防止摊销推断过程中的方差坍缩。
+              在折扣因子 <span class="math-chip">&gamma; &isin; (0, 1)</span> 下近似策略梯度时，保持期望不变量 <span class="math-chip">E[R<sub>t</sub> | s<sub>t</sub>]</span> 可避免摊销推断过程中的方差坍缩。
+            </p>
+          </div>
+          <div>
+            <p class="essay-p-en">
+              Instead of fitting a brittle
+              <span class="live-term" data-term="surrogate">surrogate</span>
+              reward to isolated states, the critic evaluates each
+              <span class="live-term" data-term="trajectory">trajectory</span>
+              over the full horizon <span class="math-chip">T</span>.
+            </p>
+            <p class="essay-p-zh">
+              评估网络不再针对孤立状态拟合脆弱的代理奖励，而是在完整时间跨度 <span class="math-chip">T</span> 上对整条轨迹进行估值。
             </p>
           </div>
         </div>
@@ -743,20 +706,20 @@
           <div class="fig-frame">
             <img src="./images/after-stem-cards.png" alt="ContextFlow preserving math formulas and clickable option cards" />
           </div>
-          <figcaption>数理网页实测：保留数学公式、行内代码与可点击选项卡片</figcaption>
+          <figcaption>翻译含数学公式、行内代码与交互题卡的网页时，保留原有排版与点击交互</figcaption>
         </figure>
         <figure>
           <div class="fig-frame">
             <img src="./images/wordbook.png" alt="ContextFlow local wordbook with editorial lexicon layout and provenance quotes" />
           </div>
-          <figcaption>本地单词本：记录查词所在的网页原句，支持闪卡复习与 Anki / Markdown 导出</figcaption>
+          <figcaption>查过的生词自动记录所在网页原句，支持按语境检索、闪卡复习与导出 Anki</figcaption>
         </figure>
       </div>
     </section>
 
     <footer>
       <div>
-        Local-First Workflow:
+        同系列开源工具：
         <a href="https://nunupull.github.io/subflow/">SubFlow</a> ·
         <a href="https://github.com/nunupull/foreign-press-pdf">Foreign Press PDF</a> ·
         <a href="https://nunupull.github.io/cure/">Cure</a> ·
@@ -771,22 +734,6 @@
 
   <script>
     const DICT = {
-      agency: {
-        word: 'agency',
-        domain: '技术哲学',
-        phon: 'UK /\u02c8e\u026ad\u0292\u0259nsi/ \u00b7 n.',
-        gloss: '主体能动性',
-        ctx: '在本文人文社科语境中指「主体能动性 / 自主行动权」，即跨越人类制度与技术系统的行动主体能力，而非普通商业语境中的「代理机构」。',
-        def: 'The capacity of an actor to act independently, exert power, and shape outcomes.'
-      },
-      stewardship: {
-        word: 'stewardship',
-        domain: '公共治理与哲学',
-        phon: 'UK /\u02c8stju\u02d0\u0259d\u0283\u026ap/ \u00b7 n.',
-        gloss: '跨代治理守护',
-        ctx: '指对公共系统或生态遗产的「长期托付治理与负责任的看护」，强调代际责任而非短期所有权支配。',
-        def: 'The responsible overseeing and protection of something considered worth caring for and preserving.'
-      },
       invariant: {
         word: 'invariant',
         domain: '数学与机器学习',
@@ -802,11 +749,27 @@
         gloss: '摊销的',
         ctx: '在变分推断语境中指「摊销式（推断）」，即复用共享编码器将原本逐样本重复求解的优化开销平摊至单次前向传播。',
         def: 'Spreading inference computation across data points using a learned shared mapping.'
+      },
+      surrogate: {
+        word: 'surrogate',
+        domain: '强化学习与优化',
+        phon: 'UK /\u02c8s\u028cr\u0259\u0261\u0259t/ \u00b7 adj.',
+        gloss: '代理的',
+        ctx: '在强化学习与优化语境中指「代理目标 / 替代奖励」，即当真实目标难以直接求导或观测时用来近似优化的替代函数，而非法律或商业中的「代理人」。',
+        def: 'A tractable substitute objective or reward model optimized in place of an intractable true quantity.'
+      },
+      trajectory: {
+        word: 'trajectory',
+        domain: '马尔可夫决策过程',
+        phon: 'UK /tr\u0259\u02c8d\u0292ekt\u0259ri/ \u00b7 n.',
+        gloss: '状态轨迹',
+        ctx: '在强化学习中指智能体从初始状态出发、与环境交互直至终止所经历的完整「状态—动作—奖励序列」，而非普通物理语境中的「弹道」。',
+        def: 'A sequential rollout of states, actions, and rewards generated by an agent interacting with an environment.'
       }
     };
 
-    const saved = new Map([['agency', 1]]);
-    let activeKey = 'agency';
+    const saved = new Map([['invariant', 1]]);
+    let activeKey = 'invariant';
 
     function node(tag, cls, text) {
       const el = document.createElement(tag);
@@ -818,7 +781,7 @@
     function renderMarginalia() {
       const box = document.getElementById('marginalia');
       box.textContent = '';
-      const entry = DICT[activeKey] || DICT.agency;
+      const entry = DICT[activeKey] || DICT.invariant;
       const metaRow = node('div', 'marg-phon');
       metaRow.append(
         node('span', 'mono', entry.phon),
