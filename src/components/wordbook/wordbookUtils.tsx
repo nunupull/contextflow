@@ -114,7 +114,7 @@ export function renderHighlightedSentence(
       return (
         <strong
           key={`hl-${idx}`}
-          className="rounded-[4px] bg-[#0EA5E9]/20 px-[4px] py-[1px] font-semibold text-[#7DD3FC]"
+          className="rounded-[3px] bg-[var(--cf-mark-bg)] px-[4px] py-[1px] font-medium text-[var(--cf-ink)]"
         >
           {part}
         </strong>

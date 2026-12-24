@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Activity,
   Bell,
   BookMarked,
   BookOpen,
@@ -11,10 +10,8 @@ import {
   EyeOff,
   Globe,
   Keyboard,
-  KeyRound,
   Layers,
   Loader2,
-  Palette,
   Pencil,
   Plus,
   RefreshCw,
@@ -91,39 +88,12 @@ const VALID_OPTIONS_TABS = new Set<OptionsTabId>([
 const TABS: readonly {
   id: OptionsTabId;
   label: string;
-  subtitle: string;
-  icon: React.FC<{ className?: string }>;
 }[] = [
-  {
-    id: 'byok',
-    label: '翻译服务 BYOK',
-    subtitle: '8 大模型服务与连通测试',
-    icon: KeyRound,
-  },
-  {
-    id: 'experts',
-    label: 'AI 专家与术语',
-    subtitle: '18+ 领域专家与强制术语表',
-    icon: Sparkles,
-  },
-  {
-    id: 'wordbook',
-    label: '我的单词本',
-    subtitle: '点词权威释义、原句溯源与闪卡背词',
-    icon: BookOpen,
-  },
-  {
-    id: 'display',
-    label: '排版与交互',
-    subtitle: '双语主题预览、点词设置与域名规则',
-    icon: Palette,
-  },
-  {
-    id: 'telemetry',
-    label: '缓存与用量',
-    subtitle: '持久化缓存与 Prompt 命中统计',
-    icon: Activity,
-  },
+  { id: 'byok', label: '翻译服务' },
+  { id: 'experts', label: '领域术语' },
+  { id: 'wordbook', label: '单词本' },
+  { id: 'display', label: '排版与交互' },
+  { id: 'telemetry', label: '缓存与用量' },
 ];
 
 function parseInitialTab(): OptionsTabId {
@@ -712,39 +682,63 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[var(--cf-canvas)] text-[var(--cf-ink)]">
-      {/* 顶部全局导航栏 */}
+      {/* 顶部单行发丝线出版级导航栏（零贴纸底盒、零灰色副标题） */}
       <header className="sticky top-0 z-30 border-b border-[var(--cf-border)] bg-[var(--cf-header-bg)] backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1120px] items-center justify-between px-[24px] py-[14px]">
-          <div className="flex items-center gap-[12px]">
-            <BrandLogo sizePx={34} />
-            <div>
-              <div className="flex items-center gap-[8px]">
-                <h1 className="m-0 text-[17px] font-bold tracking-[-0.3px] text-[var(--cf-ink)]">
-                  {APP_NAME}
-                </h1>
-                <span className="rounded-[5px] border border-[var(--cf-accent-border)] bg-[var(--cf-accent-bg)] px-[7px] py-[1px] text-[12px] font-semibold text-[var(--cf-accent-ink)]">
-                  v{typeof chrome !== 'undefined' && chrome.runtime?.getManifest ? chrome.runtime.getManifest().version : '1.0.3'} Pure Web
-                </span>
-              </div>
-              <p className="m-0 mt-[2px] text-[12px] text-[var(--cf-muted)]">
-                100% BYOK 自有密钥 · AI 专家智能路由 · 全文上下文关联沉浸式双语网页精翻
-              </p>
+        <div className="mx-auto flex h-[56px] max-w-[1180px] items-center justify-between gap-[20px] px-[28px]">
+          <div className="flex min-w-0 items-center gap-[20px]">
+            <div className="flex shrink-0 items-center gap-[9px]">
+              <BrandLogo sizePx={22} />
+              <h1 className="m-0 text-[15px] font-semibold tracking-[-0.02em] text-[var(--cf-ink)]">
+                {APP_NAME}
+              </h1>
             </div>
+            <span className="h-[16px] w-[1px] shrink-0 bg-[var(--cf-border-strong)]" />
+            <nav
+              aria-label="设置分区导航"
+              className="flex h-[56px] items-center gap-[22px] overflow-x-auto"
+            >
+              {TABS.map((tab) => {
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    data-testid={`cf-tab-${tab.id}`}
+                    onClick={() => switchTab(tab.id)}
+                    className={`relative inline-flex h-[56px] shrink-0 cursor-pointer items-center gap-[6px] border-0 bg-transparent px-0 text-[13.5px] transition-colors focus:outline-none ${
+                      active
+                        ? 'font-semibold text-[var(--cf-ink)]'
+                        : 'font-medium text-[var(--cf-muted)] hover:text-[var(--cf-ink)]'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.id === 'wordbook' && (
+                      <span className="cf-mono text-[12px] text-[var(--cf-muted)]">
+                        {wordbookStats.totalCount}
+                      </span>
+                    )}
+                    {active && (
+                      <span className="absolute right-0 bottom-0 left-0 h-[2px] bg-[var(--cf-ink)]" />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
           </div>
 
-          <div className="flex items-center gap-[8px]">
+          <div className="flex shrink-0 items-center gap-[10px]">
             {toastText && (
               <div
                 data-testid="cf-options-toast"
-                className="flex items-center gap-[6px] rounded-[8px] border border-[var(--cf-teal-border)] bg-[var(--cf-teal-bg)] px-[12px] py-[6px] text-[12.5px] font-medium text-[var(--cf-teal-ink)]"
+                className="flex items-center gap-[5px] rounded-[7px] border border-[var(--cf-teal-border)] bg-[var(--cf-teal-bg)] px-[10px] py-[4px] text-[12px] font-medium text-[var(--cf-teal-ink)]"
               >
-                <Check className="h-[14px] w-[14px]" />
+                <Check className="h-[13px] w-[13px]" />
                 <span>{toastText}</span>
               </div>
             )}
 
-            <div className="flex items-center gap-[8px] rounded-[9px] border border-[var(--cf-border)] bg-[var(--cf-card)] px-[11px] py-[6px] text-[12px]">
-              <span className="text-[var(--cf-muted)]">默认目标语言:</span>
+            <div className="flex items-center gap-[6px] rounded-[7px] border border-[var(--cf-border)] bg-[var(--cf-card)] px-[10px] py-[5px] text-[12px]">
+              <span className="text-[var(--cf-muted)]">目标语言</span>
               <select
                 aria-label="默认目标语言"
                 value={settings.translation.targetLang}
@@ -754,7 +748,7 @@ export const App: React.FC = () => {
                     '已更新默认目标语言',
                   )
                 }
-                className="cf-native-select cursor-pointer font-semibold text-[var(--cf-accent-ink)] focus:outline-none"
+                className="cf-native-select cursor-pointer font-semibold text-[var(--cf-ink)] focus:outline-none"
               >
                 {TARGET_LANGUAGES.map((lang) => (
                   <option key={lang.code} value={lang.code}>
@@ -766,59 +760,14 @@ export const App: React.FC = () => {
             <ThemeModeToggle />
           </div>
         </div>
-
-        {/* 5 大标签切换条 */}
-        <nav
-          aria-label="设置分区导航"
-          className="mx-auto flex max-w-[1120px] gap-[6px] px-[24px] pb-[10px]"
-        >
-          {TABS.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                data-testid={`cf-tab-${tab.id}`}
-                onClick={() => switchTab(tab.id)}
-                className={`flex min-w-0 flex-1 cursor-pointer items-center gap-[9px] rounded-[11px] border px-[12px] py-[9px] text-left transition-all focus:outline-none ${
-                  active
-                    ? 'border-[var(--cf-accent-border)] bg-[var(--cf-card)] text-[var(--cf-ink)] shadow-[0_2px_10px_rgba(2,132,199,0.08)]'
-                    : 'border-[var(--cf-border)] bg-[var(--cf-well)] text-[var(--cf-muted)] hover:border-[var(--cf-border-strong)] hover:text-[var(--cf-ink)]'
-                }`}
-              >
-                <span
-                  className={`inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] ${
-                    active
-                      ? 'cf-brand-gradient text-white'
-                      : 'bg-[var(--cf-card)] text-[var(--cf-muted)]'
-                  }`}
-                >
-                  <Icon className="h-[15px] w-[15px]" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-[5px]">
-                    <span className="truncate text-[13px] font-semibold">
-                      {tab.label}
-                    </span>
-                    {tab.id === 'wordbook' && (
-                      <span className="shrink-0 rounded-[5px] bg-[var(--cf-accent-bg)] px-[5px] py-[1px] font-mono text-[12px] font-semibold text-[var(--cf-accent-ink)]">
-                        {wordbookStats.totalCount}
-                      </span>
-                    )}
-                  </div>
-                  <div className="truncate text-[12px] text-[var(--cf-faint)]">
-                    {tab.subtitle}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </nav>
       </header>
 
       {/* 主内容容器 */}
-      <main className="mx-auto max-w-[1120px] px-[24px] py-[24px]">
+      <main
+        className={`mx-auto px-[28px] py-[24px] ${
+          activeTab === 'wordbook' ? 'max-w-[1180px]' : 'max-w-[1120px]'
+        }`}
+      >
         {/* ====================================================
          * TAB 1: 翻译服务 BYOK (8 大模型服务配置 + 一键测试连接)
          * ==================================================== */}

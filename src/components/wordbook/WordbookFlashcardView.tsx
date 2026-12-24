@@ -1,13 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ArrowLeft,
-  ArrowRight,
-  CheckCircle2,
-  Eye,
-  RotateCcw,
-  Star,
-  Volume2,
-} from 'lucide-react';
+import { ArrowLeft, ArrowRight, Volume2 } from 'lucide-react';
 import type { WordbookEntry } from '@/shared/types';
 import type { WordbookMetaPatch } from './WordbookCardItem';
 import {
@@ -45,7 +37,6 @@ export const WordbookFlashcardView: React.FC<WordbookFlashcardViewProps> = ({
     entries.length > 0 ? Math.min(currentIndex, entries.length - 1) : 0;
   const currentEntry: WordbookEntry | undefined = entries[safeIndex];
 
-  // 当列表因筛选（如“学习中”点击“已掌握”）发生变化时，精准对齐到目标下一张卡片
   useEffect(() => {
     if (pendingNextIdRef.current && entries.length > 0) {
       const targetIdx = entries.findIndex(
@@ -78,7 +69,6 @@ export const WordbookFlashcardView: React.FC<WordbookFlashcardViewProps> = ({
     setFlipped((prev) => !prev);
   }, []);
 
-  // 支持空格翻面、左右方向键切卡
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -106,10 +96,7 @@ export const WordbookFlashcardView: React.FC<WordbookFlashcardViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleToggleFlip, handleNext, handlePrev]);
 
-  const handlePlayAudio = async (
-    e: React.MouseEvent,
-    accent: 'uk' | 'us',
-  ) => {
+  const handlePlayAudio = async (e: React.MouseEvent, accent: 'uk' | 'us') => {
     e.stopPropagation();
     if (!currentEntry) return;
     setPlayingAccent(accent);
@@ -150,33 +137,29 @@ export const WordbookFlashcardView: React.FC<WordbookFlashcardViewProps> = ({
 
   if (!currentEntry) {
     return (
-      <div className="flex flex-col items-center justify-center gap-[14px] rounded-[16px] border border-[var(--cf-border)] bg-[var(--cf-card)] px-[28px] py-[56px] text-center">
-        <div className="inline-flex h-[52px] w-[52px] items-center justify-center rounded-full bg-[var(--cf-ok-bg)] text-[var(--cf-ok-ink)]">
-          <CheckCircle2 className="h-[26px] w-[26px]" />
-        </div>
-        <h3 className="m-0 text-[18px] font-bold text-[var(--cf-ink)]">
-          当前闪卡队列已全部复习完毕
+      <div className="mx-auto flex max-w-[640px] flex-col items-center gap-[14px] rounded-[10px] border border-[var(--cf-border)] bg-[var(--cf-card)] px-[32px] py-[56px] text-center">
+        <h3 className="cf-serif m-0 text-[24px] font-medium text-[var(--cf-ink)]">
+          当前闪卡队列已复习完毕
         </h3>
-        <p className="m-0 max-w-[460px] text-[13px] leading-[20px] text-[var(--cf-muted)]">
-          您可以切换回列表精读模式浏览完整词条，或重置筛选条件复习全部已收录生词。
+        <p className="m-0 text-[13.5px] leading-[22px] text-[var(--cf-muted)]">
+          可切换回词条精读浏览完整释义，或重置筛选温习全部收录生词。
         </p>
-        <div className="mt-[4px] flex items-center gap-[10px]">
+        <div className="mt-[6px] flex items-center gap-[10px]">
           {onResetFilters && (
             <button
               type="button"
               onClick={onResetFilters}
-              className="cf-brand-gradient inline-flex h-[36px] cursor-pointer items-center gap-[6px] rounded-[9px] px-[16px] text-[13px] font-semibold text-white"
+              className="h-[34px] cursor-pointer rounded-[7px] border-0 bg-[var(--cf-ink)] px-[16px] text-[13px] font-medium text-[var(--cf-bg)]"
             >
-              <RotateCcw className="h-[14px] w-[14px]" />
-              <span>复习全部单词</span>
+              复习全部单词
             </button>
           )}
           <button
             type="button"
             onClick={onExitFlashcard}
-            className="inline-flex h-[36px] cursor-pointer items-center gap-[6px] rounded-[9px] border border-[var(--cf-border-strong)] bg-[var(--cf-well)] px-[15px] text-[13px] font-medium text-[var(--cf-ink-2)] hover:bg-[var(--cf-well-hover)]"
+            className="h-[34px] cursor-pointer rounded-[7px] border border-[var(--cf-border-strong)] bg-transparent px-[14px] text-[13px] font-medium text-[var(--cf-ink)] hover:bg-[var(--cf-well)]"
           >
-            <span>返回列表精读</span>
+            返回词条精读
           </button>
         </div>
       </div>
@@ -185,8 +168,7 @@ export const WordbookFlashcardView: React.FC<WordbookFlashcardViewProps> = ({
 
   const ukIpa = cleanIpa(currentEntry.ukPhonetic);
   const usIpa = cleanIpa(currentEntry.usPhonetic);
-  const primaryIpa =
-    defaultAccent === 'uk' ? ukIpa || usIpa : usIpa || ukIpa;
+  const primaryIpa = defaultAccent === 'uk' ? ukIpa || usIpa : usIpa || ukIpa;
   const primaryContext = currentEntry.contexts[0];
   const progressPct = Math.min(
     100,
@@ -196,20 +178,20 @@ export const WordbookFlashcardView: React.FC<WordbookFlashcardViewProps> = ({
   return (
     <div
       data-testid="cf-flashcard-stage"
-      className="mx-auto flex w-full max-w-[780px] flex-col gap-[16px]"
+      className="mx-auto flex w-full max-w-[780px] flex-col gap-[18px]"
     >
-      {/* 1. 顶部进度条与卡片计数栏 */}
-      <div className="flex flex-col gap-[8px] rounded-[13px] border border-[var(--cf-border)] bg-[var(--cf-card)] px-[18px] py-[13px]">
-        <div className="flex flex-wrap items-center justify-between gap-[10px]">
-          <div className="flex items-center gap-[10px]">
+      {/* 1. 顶部极简进度与切卡行 */}
+      <div className="flex flex-col gap-[10px]">
+        <div className="flex items-center justify-between gap-[12px]">
+          <div className="flex items-center gap-[12px]">
             <span
               data-testid="cf-flashcard-counter"
-              className="rounded-[7px] bg-[var(--cf-accent-bg)] px-[10px] py-[3px] font-mono text-[13px] font-bold text-[var(--cf-accent-ink)]"
+              className="cf-mono text-[13px] font-semibold text-[var(--cf-ink)]"
             >
               {`${safeIndex + 1} / ${entries.length}`}
             </span>
             <span className="text-[12.5px] text-[var(--cf-muted)]">
-              沉浸原句闪卡记忆 · 空格键翻面 · 左右方向键切卡
+              空格翻面 · 左右键切卡
             </span>
           </div>
 
@@ -219,7 +201,7 @@ export const WordbookFlashcardView: React.FC<WordbookFlashcardViewProps> = ({
               disabled={entries.length <= 1}
               onClick={handlePrev}
               aria-label="上一张闪卡"
-              className="inline-flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[7px] border border-[var(--cf-border)] bg-[var(--cf-well)] text-[var(--cf-ink-2)] hover:border-[var(--cf-border-strong)] disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[7px] border border-[var(--cf-border)] bg-[var(--cf-card)] text-[var(--cf-ink-2)] hover:border-[var(--cf-border-strong)] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ArrowLeft className="h-[14px] w-[14px]" />
             </button>
@@ -228,22 +210,22 @@ export const WordbookFlashcardView: React.FC<WordbookFlashcardViewProps> = ({
               disabled={entries.length <= 1}
               onClick={handleNext}
               aria-label="下一张闪卡"
-              className="inline-flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[7px] border border-[var(--cf-border)] bg-[var(--cf-well)] text-[var(--cf-ink-2)] hover:border-[var(--cf-border-strong)] disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[7px] border border-[var(--cf-border)] bg-[var(--cf-card)] text-[var(--cf-ink-2)] hover:border-[var(--cf-border-strong)] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ArrowRight className="h-[14px] w-[14px]" />
             </button>
           </div>
         </div>
 
-        <div className="h-[6px] w-full overflow-hidden rounded-full bg-[var(--cf-well)]">
+        <div className="h-[2px] w-full overflow-hidden bg-[var(--cf-border)]">
           <div
             style={{ width: `${progressPct}%` }}
-            className="cf-brand-gradient h-full rounded-full transition-all duration-300"
+            className="h-full bg-[var(--cf-accent)] transition-all duration-300"
           />
         </div>
       </div>
 
-      {/* 2. 闪卡主体（点击卡片任意区域即可翻转显示背面释义） */}
+      {/* 2. 精装单页闪卡主体 */}
       <div
         role="button"
         tabIndex={0}
@@ -253,22 +235,12 @@ export const WordbookFlashcardView: React.FC<WordbookFlashcardViewProps> = ({
         onKeyDown={(e) => {
           if (e.key === 'Enter') handleToggleFlip();
         }}
-        className="flex min-h-[320px] cursor-pointer flex-col justify-between gap-[18px] rounded-[16px] border border-[var(--cf-accent-border)] bg-[var(--cf-card)] p-[28px] shadow-[0_8px_28px_rgba(24,24,27,0.08)] transition-all hover:border-[#0284C7] focus:outline-none"
+        className="flex min-h-[340px] cursor-pointer flex-col justify-between gap-[24px] rounded-[12px] border border-[var(--cf-border)] bg-[var(--cf-card)] px-[44px] py-[36px] transition-colors hover:border-[var(--cf-border-strong)] focus:outline-none"
       >
-        {/* 正面：单词 + IPA + 发音按钮 + 真实网页邂逅原句 */}
-        <div className="flex flex-col items-center gap-[14px] text-center">
-          <div className="flex items-center gap-[8px]">
-            <span
-              className={`rounded-[6px] px-[8px] py-[2px] text-[12px] font-semibold ${
-                currentEntry.status === 'mastered'
-                  ? 'bg-[var(--cf-ok-bg)] text-[var(--cf-ok-ink)]'
-                  : 'bg-[var(--cf-accent-bg)] text-[var(--cf-accent-ink)]'
-              }`}
-            >
-              {currentEntry.status === 'mastered' ? '已掌握 ✓' : '学习中'}
-            </span>
-            <span className="rounded-[6px] bg-[var(--cf-well)] px-[8px] py-[2px] text-[12px] text-[var(--cf-muted)]">
-              {`查词 ${currentEntry.lookupCount} 次`}
+        <div className="flex flex-col items-start gap-[14px]">
+          <div className="cf-mono flex w-full items-center justify-between text-[12px] text-[var(--cf-muted)]">
+            <span>
+              {`${currentEntry.status === 'mastered' ? '已掌握' : '学习中'} · 查过 ${currentEntry.lookupCount} 次`}
             </span>
             <button
               type="button"
@@ -278,122 +250,108 @@ export const WordbookFlashcardView: React.FC<WordbookFlashcardViewProps> = ({
                   starred: !currentEntry.starred,
                 });
               }}
-              title={currentEntry.starred ? '取消标星' : '标星重点生词'}
-              className={`inline-flex h-[24px] cursor-pointer items-center gap-[4px] rounded-[6px] px-[8px] text-[12px] font-semibold ${
+              className={`cursor-pointer border-0 bg-transparent p-0 text-[12px] font-medium ${
                 currentEntry.starred
-                  ? 'bg-[var(--cf-amber-bg)] text-[var(--cf-amber-ink)]'
-                  : 'bg-[var(--cf-well)] text-[var(--cf-muted)] hover:text-[var(--cf-ink)]'
+                  ? 'text-[var(--cf-amber-ink)]'
+                  : 'text-[var(--cf-muted)] hover:text-[var(--cf-ink)]'
               }`}
             >
-              <Star
-                className={`h-[12px] w-[12px] ${
-                  currentEntry.starred ? 'fill-current' : ''
-                }`}
-              />
-              <span>{currentEntry.starred ? '重点 ★' : '标星'}</span>
+              {currentEntry.starred ? '已标星' : '标星'}
             </button>
           </div>
 
-          <h2 className="m-0 text-[34px] leading-[42px] font-extrabold tracking-[-0.5px] text-[var(--cf-ink)]">
+          <h2 className="cf-serif m-0 text-[44px] leading-[1.06] font-medium tracking-[-0.025em] text-[var(--cf-ink)]">
             {currentEntry.word}
           </h2>
 
-          {/* 音标与发音按钮组 */}
-          <div className="flex flex-wrap items-center justify-center gap-[10px]">
+          <div className="flex flex-wrap items-center gap-[12px] text-[13px] text-[var(--cf-muted)]">
             <button
               type="button"
               data-testid="cf-flashcard-audio-btn"
               onClick={(e) => void handlePlayAudio(e, defaultAccent)}
-              className={`inline-flex h-[32px] cursor-pointer items-center gap-[6px] rounded-[9px] border px-[13px] text-[13px] font-medium transition-colors ${
+              className={`cf-mono inline-flex cursor-pointer items-center gap-[5px] border-0 bg-transparent p-0 text-[13px] ${
                 playingAccent === defaultAccent
-                  ? 'border-[var(--cf-accent-border)] bg-[var(--cf-accent-bg)] text-[var(--cf-accent-ink)]'
-                  : 'border-[var(--cf-border)] bg-[var(--cf-well)] text-[var(--cf-ink-2)] hover:border-[var(--cf-border-strong)]'
+                  ? 'text-[var(--cf-accent-ink)]'
+                  : 'text-[var(--cf-ink-2)] hover:text-[var(--cf-accent-ink)]'
               }`}
             >
-              <span>{defaultAccent === 'uk' ? 'UK 英音' : 'US 美音'}</span>
-              {primaryIpa && (
-                <span className="font-mono text-[var(--cf-muted)]">{`/${primaryIpa}/`}</span>
-              )}
+              <span>
+                {`${defaultAccent === 'uk' ? 'UK' : 'US'}${primaryIpa ? ` /${primaryIpa}/` : ''}`}
+              </span>
               <Volume2 className="h-[13.5px] w-[13.5px] shrink-0" />
             </button>
 
             {ukIpa && usIpa && (
-              <button
-                type="button"
-                onClick={(e) =>
-                  void handlePlayAudio(
-                    e,
-                    defaultAccent === 'uk' ? 'us' : 'uk',
-                  )
-                }
-                className="inline-flex h-[32px] cursor-pointer items-center gap-[5px] rounded-[9px] border border-[var(--cf-border)] bg-[var(--cf-well)] px-[11px] text-[12px] text-[var(--cf-muted)] hover:border-[var(--cf-border-strong)] hover:text-[var(--cf-ink)]"
-              >
-                <span>{defaultAccent === 'uk' ? 'US 美' : 'UK 英'}</span>
-                <span className="font-mono">
-                  {`/${defaultAccent === 'uk' ? usIpa : ukIpa}/`}
-                </span>
-                <Volume2 className="h-[13px] w-[13px] shrink-0" />
-              </button>
+              <>
+                <span className="opacity-35">·</span>
+                <button
+                  type="button"
+                  onClick={(e) =>
+                    void handlePlayAudio(
+                      e,
+                      defaultAccent === 'uk' ? 'us' : 'uk',
+                    )
+                  }
+                  className="cf-mono inline-flex cursor-pointer items-center gap-[5px] border-0 bg-transparent p-0 text-[12.5px] text-[var(--cf-muted)] hover:text-[var(--cf-ink)]"
+                >
+                  <span>
+                    {`${defaultAccent === 'uk' ? 'US' : 'UK'} /${defaultAccent === 'uk' ? usIpa : ukIpa}/`}
+                  </span>
+                  <Volume2 className="h-[13px] w-[13px] shrink-0" />
+                </button>
+              </>
             )}
           </div>
 
-          {/* 真实网页原句语境提示 */}
           {primaryContext && (
-            <div className="mt-[4px] w-full max-w-[660px] rounded-[11px] border border-[var(--cf-teal-border)] bg-[var(--cf-teal-bg)] px-[16px] py-[12px] text-left">
-              <div className="mb-[4px] flex items-center justify-between text-[12px] font-semibold text-[var(--cf-teal-ink)]">
-                <span>真实阅读原句语境回想</span>
-                {primaryContext.hostname && (
-                  <span className="font-mono text-[var(--cf-muted)]">
-                    {primaryContext.hostname}
-                  </span>
-                )}
-              </div>
-              <p className="m-0 text-[14px] leading-[22px] text-[var(--cf-ink)]">
+            <div className="mt-[8px] w-full border-l-[1.5px] border-[var(--cf-border-strong)] pl-[18px]">
+              <p className="cf-serif m-0 text-[17px] leading-[1.68] text-[var(--cf-ink)]">
                 {renderHighlightedSentence(primaryContext.sentence, [
                   currentEntry.word,
                   currentEntry.rawQueriedWord,
                 ])}
               </p>
+              {primaryContext.hostname && (
+                <div className="cf-mono mt-[6px] text-[12px] text-[var(--cf-muted)]">
+                  {primaryContext.hostname}
+                </div>
+              )}
             </div>
           )}
         </div>
 
-        {/* 背面揭晓区域 */}
         {flipped ? (
           <div
             data-testid="cf-flashcard-back"
-            className="flex flex-col gap-[12px] border-t border-[var(--cf-border)] pt-[18px] text-left"
+            className="flex flex-col gap-[18px] border-t border-[var(--cf-border)] pt-[22px] text-left"
           >
             {currentEntry.contextualMeaning && (
-              <div className="rounded-[10px] border border-[var(--cf-accent-border)] bg-[var(--cf-accent-bg)] px-[14px] py-[10px]">
-                <div className="mb-[2px] text-[12px] font-bold text-[var(--cf-accent-ink)]">
-                  ✦ AI 语境定意
+              <div className="border-l-[2px] border-[var(--cf-accent)] pl-[18px]">
+                <div className="mb-[5px] text-[12px] font-semibold tracking-[0.04em] text-[var(--cf-accent-ink)]">
+                  本文语境定意
                 </div>
-                <div className="text-[14px] leading-[21px] font-semibold text-[var(--cf-ink)]">
+                <div className="cf-serif text-[18px] leading-[1.66] text-[var(--cf-ink)]">
                   {currentEntry.contextualMeaning}
                 </div>
               </div>
             )}
 
             {currentEntry.meanings.length > 0 && (
-              <div className="flex flex-col gap-[6px] rounded-[11px] bg-[var(--cf-well)] p-[13px]">
-                <div className="text-[12px] font-semibold text-[var(--cf-muted)]">
-                  权威双解释义
-                </div>
+              <div className="flex flex-col gap-[8px]">
                 {currentEntry.meanings.map((m, idx) => (
                   <div
                     key={`${m.pos}-${idx}`}
-                    className="flex items-baseline gap-[8px] text-[13.5px] leading-[20px]"
+                    className="grid grid-cols-[32px_minmax(0,1fr)] items-baseline gap-[8px]"
                   >
-                    {m.pos && (
-                      <span className="inline-block min-w-[36px] shrink-0 rounded-[5px] bg-[var(--cf-accent-bg)] px-[6px] py-[1px] text-center font-mono text-[12px] font-semibold text-[var(--cf-accent-ink)]">
-                        {m.pos}
-                      </span>
-                    )}
+                    <span className="cf-mono text-[12px] text-[var(--cf-muted)]">
+                      {m.pos || String(idx + 1).padStart(2, '0')}
+                    </span>
                     <div>
-                      <span className="font-medium text-[var(--cf-ink)]">{m.defZh}</span>
+                      <span className="text-[14.5px] font-semibold text-[var(--cf-ink)]">
+                        {m.defZh}
+                      </span>
                       {m.defEn && (
-                        <span className="ml-[8px] text-[12px] text-[var(--cf-muted)]">
+                        <span className="cf-serif ml-[8px] text-[14.5px] italic text-[var(--cf-ink-2)]">
                           {m.defEn}
                         </span>
                       )}
@@ -403,59 +361,37 @@ export const WordbookFlashcardView: React.FC<WordbookFlashcardViewProps> = ({
               </div>
             )}
 
-            {(currentEntry.examples.length > 0 ||
-              primaryContext?.sentenceTranslation) && (
-              <div className="flex flex-col gap-[6px] rounded-[11px] bg-[var(--cf-well)] p-[13px]">
-                <div className="text-[12px] font-semibold text-[var(--cf-muted)]">
-                  双语例句与原句译文
-                </div>
-                {primaryContext?.sentenceTranslation && (
-                  <div className="text-[12.5px] leading-[19px] font-medium text-[var(--cf-teal-ink)]">
-                    {`原句译文：${primaryContext.sentenceTranslation}`}
-                  </div>
-                )}
-                {currentEntry.examples.slice(0, 2).map((ex, idx) => (
-                  <div
-                    key={`fc-ex-${idx}`}
-                    className="border-l-[2px] border-[#0284C7] pl-[10px]"
-                  >
-                    <div className="text-[12.5px] leading-[19px] text-[var(--cf-ink)]">
-                      {ex.sourceText}
-                    </div>
-                    {ex.targetText && (
-                      <div className="text-[12px] leading-[18px] text-[var(--cf-muted)]">
-                        {ex.targetText}
-                      </div>
-                    )}
-                  </div>
-                ))}
+            {primaryContext?.sentenceTranslation && (
+              <div className="text-[14px] leading-[1.65] text-[var(--cf-ink-2)]">
+                {primaryContext.sentenceTranslation}
               </div>
             )}
 
             {currentEntry.note && (
-              <div className="rounded-[10px] border border-[var(--cf-amber-border)] bg-[var(--cf-amber-bg)] px-[12px] py-[9px] text-[12.5px] text-[var(--cf-amber-ink)]">
-                <span className="mr-[6px] font-semibold">个人笔记:</span>
+              <div className="border-t border-[var(--cf-border)] pt-[12px] text-[13px] text-[var(--cf-muted)]">
+                <strong className="mr-[8px] text-[var(--cf-ink-2)]">
+                  个人笔记
+                </strong>
                 <span>{currentEntry.note}</span>
               </div>
             )}
           </div>
         ) : (
-          <div className="flex items-center justify-center border-t border-dashed border-[var(--cf-border)] pt-[16px] text-[12.5px] text-[var(--cf-muted)]">
-            点击卡片或下方「翻转查看释义」按钮揭晓 AI 语境定意与权威双解
+          <div className="border-t border-[var(--cf-border)] pt-[16px] text-[12.5px] text-[var(--cf-muted)]">
+            点击卡片或按空格键查看语境定意与权威双解
           </div>
         )}
       </div>
 
-      {/* 3. 底部翻转与掌握度评分控制栏 */}
+      {/* 3. 底部克制操作栏 */}
       <div className="grid grid-cols-3 gap-[12px]">
         <button
           type="button"
           data-testid="cf-flashcard-flip"
           onClick={handleToggleFlip}
-          className="inline-flex h-[42px] cursor-pointer items-center justify-center gap-[7px] rounded-[10px] border border-[var(--cf-border-strong)] bg-[var(--cf-card)] px-[14px] text-[13.5px] font-semibold text-[var(--cf-ink)] transition-colors hover:border-[#0284C7] hover:bg-[var(--cf-well)]"
+          className="h-[40px] cursor-pointer rounded-[8px] border border-[var(--cf-border-strong)] bg-[var(--cf-card)] text-[13.5px] font-medium text-[var(--cf-ink)] transition-colors hover:bg-[var(--cf-well)]"
         >
-          <Eye className="h-[15px] w-[15px] text-[var(--cf-accent-ink)]" />
-          <span>{flipped ? '收起背面释义' : '翻转查看释义 (Space)'}</span>
+          {flipped ? '收起释义' : '翻转查看释义'}
         </button>
 
         <button
@@ -463,10 +399,9 @@ export const WordbookFlashcardView: React.FC<WordbookFlashcardViewProps> = ({
           data-testid="cf-flashcard-learning"
           disabled={busyRating}
           onClick={() => void handleRateAndAdvance('learning')}
-          className="inline-flex h-[42px] cursor-pointer items-center justify-center gap-[7px] rounded-[10px] border border-[var(--cf-amber-border)] bg-[var(--cf-amber-bg)] px-[14px] text-[13.5px] font-semibold text-[var(--cf-amber-ink)] transition-colors hover:opacity-90 disabled:opacity-50"
+          className="h-[40px] cursor-pointer rounded-[8px] border border-[var(--cf-amber-border)] bg-transparent text-[13.5px] font-medium text-[var(--cf-amber-ink)] transition-colors hover:bg-[var(--cf-amber-bg)] disabled:opacity-50"
         >
-          <RotateCcw className="h-[15px] w-[15px]" />
-          <span>还需巩固 (下一张)</span>
+          还需巩固
         </button>
 
         <button
@@ -474,10 +409,9 @@ export const WordbookFlashcardView: React.FC<WordbookFlashcardViewProps> = ({
           data-testid="cf-flashcard-master"
           disabled={busyRating}
           onClick={() => void handleRateAndAdvance('mastered')}
-          className="inline-flex h-[42px] cursor-pointer items-center justify-center gap-[7px] rounded-[10px] border border-[var(--cf-ok-border)] bg-[var(--cf-ok-bg)] px-[14px] text-[13.5px] font-semibold text-[var(--cf-ok-ink)] transition-colors hover:opacity-90 disabled:opacity-50"
+          className="h-[40px] cursor-pointer rounded-[8px] border-0 bg-[var(--cf-ink)] text-[13.5px] font-medium text-[var(--cf-bg)] transition-opacity hover:opacity-90 disabled:opacity-50"
         >
-          <CheckCircle2 className="h-[15px] w-[15px]" />
-          <span>已掌握 ✓ (下一张)</span>
+          已掌握 · 下一张
         </button>
       </div>
     </div>
