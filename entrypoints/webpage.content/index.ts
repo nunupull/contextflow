@@ -2609,7 +2609,7 @@ export function mountContextFlowWebpageEngine(): void {
         wbBtn.textContent = '☆ 加入单词本';
       }
       if (dictOpenWbBtnEl) {
-        dictOpenWbBtnEl.textContent = `📒 打开单词本 (${latestWordbookTotal}) ↗`;
+        dictOpenWbBtnEl.textContent = `打开单词本 (${latestWordbookTotal})`;
       }
     };
 
@@ -2740,7 +2740,7 @@ export function mountContextFlowWebpageEngine(): void {
     ukAudioBtn.type = 'button';
     ukAudioBtn.className = 'cf-dict-audio-btn';
     ukAudioBtn.setAttribute('data-testid', 'cf-dict-audio-uk');
-    ukAudioBtn.textContent = '🇬🇧 英 🔊';
+    ukAudioBtn.textContent = 'UK 英音';
     ukAudioBtn.addEventListener('click', (ev) => {
       ev.stopPropagation();
       void playDictionaryAudio(currentEntry, 'uk', ukAudioBtn);
@@ -2750,7 +2750,7 @@ export function mountContextFlowWebpageEngine(): void {
     usAudioBtn.type = 'button';
     usAudioBtn.className = 'cf-dict-audio-btn';
     usAudioBtn.setAttribute('data-testid', 'cf-dict-audio-us');
-    usAudioBtn.textContent = '🇺🇸 美 🔊';
+    usAudioBtn.textContent = 'US 美音';
     usAudioBtn.addEventListener('click', (ev) => {
       ev.stopPropagation();
       void playDictionaryAudio(currentEntry, 'us', usAudioBtn);
@@ -2821,7 +2821,7 @@ export function mountContextFlowWebpageEngine(): void {
     openWbBtn.type = 'button';
     openWbBtn.className = 'cf-dict-open-wb-btn';
     openWbBtn.setAttribute('data-testid', 'cf-dict-open-wordbook');
-    openWbBtn.textContent = `📒 打开单词本 (${latestWordbookTotal}) ↗`;
+    openWbBtn.textContent = `打开单词本 (${latestWordbookTotal})`;
     openWbBtn.addEventListener('click', (ev) => {
       ev.stopPropagation();
       void sendRuntimeMessage({ type: 'OPEN_OPTIONS', tab: 'wordbook' });
@@ -2967,8 +2967,8 @@ export function mountContextFlowWebpageEngine(): void {
       // 英美音标
       const cleanUk = entry.ukPhonetic ? entry.ukPhonetic.replace(/^\/+|\/+$/g, '') : '';
       const cleanUs = entry.usPhonetic ? entry.usPhonetic.replace(/^\/+|\/+$/g, '') : '';
-      ukAudioBtn.textContent = cleanUk ? `🇬🇧 英 /${cleanUk}/ 🔊` : '🇬🇧 英 🔊';
-      usAudioBtn.textContent = cleanUs ? `🇺🇸 美 /${cleanUs}/ 🔊` : '🇺🇸 美 🔊';
+      ukAudioBtn.textContent = cleanUk ? `UK 英 /${cleanUk}/` : 'UK 英音';
+      usAudioBtn.textContent = cleanUs ? `US 美 /${cleanUs}/` : 'US 美音';
 
       // AI 本文语境横幅
       if (entry.contextualMeaning) {
@@ -3289,7 +3289,7 @@ export function mountContextFlowWebpageEngine(): void {
       if (rawMsg.type === 'WORDBOOK_UPDATED') {
         latestWordbookTotal = rawMsg.stats.totalCount;
         if (dictOpenWbBtnEl) {
-          dictOpenWbBtnEl.textContent = `📒 打开单词本 (${latestWordbookTotal}) ↗`;
+          dictOpenWbBtnEl.textContent = `打开单词本 (${latestWordbookTotal})`;
         }
         sendResponse({ ok: true, state: getStateSnapshot() } satisfies ContentCommandAck);
         return false;

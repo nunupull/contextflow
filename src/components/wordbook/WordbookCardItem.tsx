@@ -3,9 +3,11 @@ import {
   Check,
   CheckCircle2,
   ExternalLink,
+  MapPin,
   NotebookPen,
   Star,
   Trash2,
+  Volume2,
 } from 'lucide-react';
 import type { WordbookEntry, WordbookMasteryStatus } from '@/shared/types';
 import {
@@ -85,26 +87,26 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
     <article
       data-testid="cf-wordbook-card"
       data-word={entry.word}
-      className={`flex flex-col gap-[14px] rounded-[16px] border p-[20px] transition-all ${
+      className={`flex flex-col gap-[14px] rounded-[14px] border p-[20px] transition-all ${
         isMastered
-          ? 'border-[#10B981]/25 bg-[#12181E]'
+          ? 'border-[var(--cf-ok-border)] bg-[var(--cf-card)]'
           : entry.starred
-            ? 'border-[#F59E0B]/35 bg-[#151822] shadow-[0_6px_24px_rgba(245,158,11,0.06)]'
-            : 'border-white/[0.07] bg-[#14171F] hover:border-white/[0.13]'
+            ? 'border-[var(--cf-amber-border)] bg-[var(--cf-card)]'
+            : 'border-[var(--cf-border)] bg-[var(--cf-card)] hover:border-[var(--cf-border-strong)]'
       }`}
     >
       {/* 1. 词头栏：单词 + 英美音标朗读 + 柯林斯星级 + 考试标签 + 查词次数 + 右侧操作组 */}
       <div className="flex flex-wrap items-start justify-between gap-[12px]">
         <div className="flex min-w-0 flex-1 flex-col gap-[8px]">
           <div className="flex flex-wrap items-baseline gap-[10px]">
-            <h3 className="m-0 text-[22px] leading-[28px] font-bold tracking-[-0.3px] text-white">
+            <h3 className="m-0 text-[22px] leading-[28px] font-bold tracking-[-0.3px] text-[var(--cf-ink)]">
               {entry.word}
             </h3>
 
             {entry.rawQueriedWord &&
               entry.rawQueriedWord.toLowerCase() !==
                 entry.word.toLowerCase() && (
-                <span className="rounded-[5px] bg-white/[0.06] px-[7px] py-[2px] font-mono text-[11.5px] text-[#94A3B8]">
+                <span className="rounded-[5px] bg-[var(--cf-well)] px-[7px] py-[2px] font-mono text-[12px] text-[var(--cf-muted)]">
                   {`原词: ${entry.rawQueriedWord}`}
                 </span>
               )}
@@ -112,17 +114,17 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
             {collinsCount > 0 && (
               <span
                 title={`柯林斯高频 ${collinsCount} 星词`}
-                className="inline-flex items-center gap-[3px] rounded-[6px] border border-[#F59E0B]/30 bg-[#F59E0B]/12 px-[7px] py-[2px] text-[11.5px] font-semibold text-[#FBBF24]"
+                className="inline-flex items-center gap-[3px] rounded-[6px] border border-[var(--cf-amber-border)] bg-[var(--cf-amber-bg)] px-[7px] py-[2px] text-[12px] font-semibold text-[var(--cf-amber-ink)]"
               >
                 <span>{'★'.repeat(collinsCount)}</span>
               </span>
             )}
 
             <span
-              className={`inline-flex items-center rounded-[6px] px-[8px] py-[2px] text-[11.5px] font-semibold ${
+              className={`inline-flex items-center rounded-[6px] px-[8px] py-[2px] text-[12px] font-semibold ${
                 entry.lookupCount >= 2
-                  ? 'border border-[#FB923C]/35 bg-[#FB923C]/14 text-[#FDBA74]'
-                  : 'border border-white/[0.07] bg-white/[0.05] text-[#94A3B8]'
+                  ? 'border border-[var(--cf-amber-border)] bg-[var(--cf-amber-bg)] text-[var(--cf-amber-ink)]'
+                  : 'border border-[var(--cf-border)] bg-[var(--cf-well)] text-[var(--cf-muted)]'
               }`}
             >
               {`查过 ${entry.lookupCount} 次`}
@@ -132,7 +134,7 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
               entry.examTags.map((tag) => (
                 <span
                   key={tag}
-                  className="rounded-[5px] border border-[#38BDF8]/25 bg-[#0EA5E9]/10 px-[7px] py-[2px] font-mono text-[11px] font-medium text-[#7DD3FC]"
+                  className="rounded-[5px] border border-[var(--cf-accent-border)] bg-[var(--cf-accent-bg)] px-[7px] py-[2px] font-mono text-[12px] font-medium text-[var(--cf-accent-ink)]"
                 >
                   {tag}
                 </span>
@@ -148,15 +150,15 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
               title="点击朗读英式发音"
               className={`inline-flex h-[28px] cursor-pointer items-center gap-[5px] rounded-[8px] border px-[10px] text-[12px] transition-colors ${
                 playingAccent === 'uk'
-                  ? 'border-[#38BDF8]/55 bg-[#0EA5E9]/20 text-[#BAE6FD]'
-                  : 'border-white/[0.08] bg-[#0E1117] text-[#CBD5E1] hover:border-[#38BDF8]/40 hover:text-white'
+                  ? 'border-[var(--cf-accent-border)] bg-[var(--cf-accent-bg)] text-[var(--cf-accent-ink)]'
+                  : 'border-[var(--cf-border)] bg-[var(--cf-well)] text-[var(--cf-ink-2)] hover:border-[var(--cf-border-strong)] hover:text-[var(--cf-ink)]'
               }`}
             >
-              <span>🇬🇧 英</span>
+              <span>UK 英</span>
               {ukIpa && (
-                <span className="font-mono text-[#94A3B8]">{`/${ukIpa}/`}</span>
+                <span className="font-mono text-[var(--cf-muted)]">{`/${ukIpa}/`}</span>
               )}
-              <span aria-hidden="true">🔊</span>
+              <Volume2 className="h-[13px] w-[13px] shrink-0" />
             </button>
 
             <button
@@ -166,15 +168,15 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
               title="点击朗读美式发音"
               className={`inline-flex h-[28px] cursor-pointer items-center gap-[5px] rounded-[8px] border px-[10px] text-[12px] transition-colors ${
                 playingAccent === 'us'
-                  ? 'border-[#38BDF8]/55 bg-[#0EA5E9]/20 text-[#BAE6FD]'
-                  : 'border-white/[0.08] bg-[#0E1117] text-[#CBD5E1] hover:border-[#38BDF8]/40 hover:text-white'
+                  ? 'border-[var(--cf-accent-border)] bg-[var(--cf-accent-bg)] text-[var(--cf-accent-ink)]'
+                  : 'border-[var(--cf-border)] bg-[var(--cf-well)] text-[var(--cf-ink-2)] hover:border-[var(--cf-border-strong)] hover:text-[var(--cf-ink)]'
               }`}
             >
-              <span>🇺🇸 美</span>
+              <span>US 美</span>
               {usIpa && (
-                <span className="font-mono text-[#94A3B8]">{`/${usIpa}/`}</span>
+                <span className="font-mono text-[var(--cf-muted)]">{`/${usIpa}/`}</span>
               )}
-              <span aria-hidden="true">🔊</span>
+              <Volume2 className="h-[13px] w-[13px] shrink-0" />
             </button>
           </div>
         </div>
@@ -191,13 +193,13 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
             }
             className={`inline-flex h-[32px] cursor-pointer items-center gap-[5px] rounded-[8px] border px-[10px] text-[12px] font-semibold transition-colors ${
               entry.starred
-                ? 'border-[#F59E0B]/50 bg-[#F59E0B]/18 text-[#FCD34D]'
-                : 'border-white/[0.09] bg-[#0E1117] text-[#94A3B8] hover:border-white/[0.18] hover:text-white'
+                ? 'border-[var(--cf-amber-border)] bg-[var(--cf-amber-bg)] text-[var(--cf-amber-ink)]'
+                : 'border-[var(--cf-border)] bg-[var(--cf-well)] text-[var(--cf-muted)] hover:border-[var(--cf-border-strong)] hover:text-[var(--cf-ink)]'
             }`}
           >
             <Star
               className={`h-[13.5px] w-[13.5px] ${
-                entry.starred ? 'fill-[#FBBF24] text-[#FBBF24]' : ''
+                entry.starred ? 'fill-current' : ''
               }`}
             />
             <span>{entry.starred ? '已标星' : '标星'}</span>
@@ -216,8 +218,8 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
             }
             className={`inline-flex h-[32px] cursor-pointer items-center gap-[5px] rounded-[8px] border px-[11px] text-[12px] font-semibold transition-colors ${
               isMastered
-                ? 'border-[#10B981]/45 bg-[#10B981]/16 text-[#6EE7B7]'
-                : 'border-white/[0.09] bg-[#0E1117] text-[#94A3B8] hover:border-[#10B981]/35 hover:text-[#A7F3D0]'
+                ? 'border-[var(--cf-ok-border)] bg-[var(--cf-ok-bg)] text-[var(--cf-ok-ink)]'
+                : 'border-[var(--cf-border)] bg-[var(--cf-well)] text-[var(--cf-muted)] hover:border-[var(--cf-ok-border)] hover:text-[var(--cf-ok-ink)]'
             }`}
           >
             <CheckCircle2 className="h-[13.5px] w-[13.5px]" />
@@ -230,7 +232,7 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
             aria-label={`从单词本删除 ${entry.word}`}
             title="从单词本移除"
             onClick={() => void onDelete(entry.id)}
-            className="inline-flex h-[32px] w-[32px] cursor-pointer items-center justify-center rounded-[8px] border border-white/[0.08] bg-[#0E1117] text-[#7A8293] transition-colors hover:border-[#F43F5E]/40 hover:bg-[#F43F5E]/15 hover:text-[#FDA4AF]"
+            className="inline-flex h-[32px] w-[32px] cursor-pointer items-center justify-center rounded-[8px] border border-[var(--cf-border)] bg-[var(--cf-well)] text-[var(--cf-muted)] transition-colors hover:border-[var(--cf-err-border)] hover:bg-[var(--cf-err-bg)] hover:text-[var(--cf-err-ink)]"
           >
             <Trash2 className="h-[14px] w-[14px]" />
           </button>
@@ -239,11 +241,11 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
 
       {/* 2. ✦ AI 本文语境精准定意 青蓝高亮卡片 */}
       {entry.contextualMeaning && (
-        <div className="rounded-[11px] border border-[#0EA5E9]/35 bg-gradient-to-r from-[#0C2231] to-[#0E2429] px-[14px] py-[10px]">
-          <div className="mb-[3px] flex items-center gap-[6px] text-[11.5px] font-bold text-[#38BDF8]">
+        <div className="rounded-[10px] border border-[var(--cf-accent-border)] bg-[var(--cf-accent-bg)] px-[14px] py-[10px]">
+          <div className="mb-[3px] flex items-center gap-[6px] text-[12px] font-bold text-[var(--cf-accent-ink)]">
             <span>✦ AI 本文语境精准定意</span>
           </div>
-          <div className="text-[13.5px] leading-[20px] font-medium text-[#E0F2FE]">
+          <div className="text-[13.5px] leading-[20px] font-medium text-[var(--cf-ink)]">
             {entry.contextualMeaning}
           </div>
         </div>
@@ -253,7 +255,7 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
       {(entry.meanings.length > 0 ||
         (entry.wordForms && entry.wordForms.length > 0) ||
         entry.etymology) && (
-        <div className="flex flex-col gap-[8px] rounded-[12px] border border-white/[0.05] bg-[#0F1219] p-[14px]">
+        <div className="flex flex-col gap-[8px] rounded-[11px] border border-[var(--cf-border)] bg-[var(--cf-well)] p-[14px]">
           {entry.meanings.length > 0 && (
             <div className="flex flex-col gap-[6px]">
               {entry.meanings.map((meaning, idx) => (
@@ -262,16 +264,16 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
                   className="flex items-baseline gap-[8px] text-[13px] leading-[20px]"
                 >
                   {meaning.pos && (
-                    <span className="inline-block min-w-[38px] shrink-0 rounded-[5px] bg-[#0EA5E9]/14 px-[6px] py-[1px] text-center font-mono text-[11.5px] font-semibold text-[#7DD3FC]">
+                    <span className="inline-block min-w-[38px] shrink-0 rounded-[5px] bg-[var(--cf-accent-bg)] px-[6px] py-[1px] text-center font-mono text-[12px] font-semibold text-[var(--cf-accent-ink)]">
                       {meaning.pos}
                     </span>
                   )}
                   <div className="min-w-0 flex-1">
-                    <span className="font-medium text-[#F1F5F9]">
+                    <span className="font-medium text-[var(--cf-ink)]">
                       {meaning.defZh}
                     </span>
                     {meaning.defEn && (
-                      <span className="ml-[8px] text-[12px] text-[#8E95A5]">
+                      <span className="ml-[8px] text-[12px] text-[var(--cf-muted)]">
                         {meaning.defEn}
                       </span>
                     )}
@@ -282,15 +284,15 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
           )}
 
           {entry.wordForms && entry.wordForms.length > 0 && (
-            <div className="flex flex-wrap items-center gap-[6px] border-t border-white/[0.05] pt-[8px]">
-              <span className="text-[11.5px] text-[#64748B]">词形变化:</span>
+            <div className="flex flex-wrap items-center gap-[6px] border-t border-[var(--cf-border)] pt-[8px]">
+              <span className="text-[12px] text-[var(--cf-muted)]">词形变化:</span>
               {entry.wordForms.map((wf, idx) => (
                 <span
                   key={`${wf.label}-${wf.value}-${idx}`}
-                  className="inline-flex items-center gap-[4px] rounded-[5px] bg-white/[0.05] px-[7px] py-[2px] text-[11.5px]"
+                  className="inline-flex items-center gap-[4px] rounded-[5px] bg-[var(--cf-card)] px-[7px] py-[2px] text-[12px]"
                 >
-                  <span className="text-[#7A8293]">{wf.label}</span>
-                  <span className="font-mono font-medium text-[#CBD5E1]">
+                  <span className="text-[var(--cf-muted)]">{wf.label}</span>
+                  <span className="font-mono font-medium text-[var(--cf-ink-2)]">
                     {wf.value}
                   </span>
                 </span>
@@ -299,8 +301,8 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
           )}
 
           {entry.etymology && (
-            <div className="border-t border-white/[0.05] pt-[8px] text-[12px] leading-[18px] text-[#94A3B8]">
-              <span className="mr-[6px] font-semibold text-[#7DD3FC]">
+            <div className="border-t border-[var(--cf-border)] pt-[8px] text-[12px] leading-[18px] text-[var(--cf-muted)]">
+              <span className="mr-[6px] font-semibold text-[var(--cf-accent-ink)]">
                 词源记忆:
               </span>
               <span>{entry.etymology}</span>
@@ -312,23 +314,23 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
       {/* 4. 权威双语例句 */}
       {entry.examples && entry.examples.length > 0 && (
         <div className="flex flex-col gap-[7px]">
-          <div className="text-[11.5px] font-semibold text-[#7A8293]">
+          <div className="text-[12px] font-semibold text-[var(--cf-muted)]">
             权威双语例句
           </div>
           <div className="flex flex-col gap-[6px]">
             {entry.examples.slice(0, 3).map((ex, idx) => (
               <div
                 key={`ex-${idx}`}
-                className="rounded-[9px] border-l-[2px] border-[#38BDF8]/45 bg-[#10141C] px-[12px] py-[8px]"
+                className="rounded-[9px] border-l-[2px] border-[#0284C7] bg-[var(--cf-well)] px-[12px] py-[8px]"
               >
-                <div className="text-[12.5px] leading-[19px] text-[#E2E8F0]">
+                <div className="text-[12.5px] leading-[19px] text-[var(--cf-ink)]">
                   {renderHighlightedSentence(ex.sourceText, [
                     entry.word,
                     entry.rawQueriedWord,
                   ])}
                 </div>
                 {ex.targetText && (
-                  <div className="mt-[2px] text-[12px] leading-[18px] text-[#8E95A5]">
+                  <div className="mt-[2px] text-[12px] leading-[18px] text-[var(--cf-muted)]">
                     {ex.targetText}
                   </div>
                 )}
@@ -338,11 +340,12 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
         </div>
       )}
 
-      {/* 5. 📍 真实阅读原句溯源 */}
+      {/* 5. 真实阅读原句溯源 */}
       {entry.contexts && entry.contexts.length > 0 && (
-        <div className="flex flex-col gap-[8px] rounded-[12px] border border-[#14B8A6]/22 bg-[#0D161A] p-[13px]">
-          <div className="flex items-center justify-between text-[12px] font-semibold text-[#5EEAD4]">
-            <span>{`📍 真实阅读原句溯源 (${entry.contexts.length})`}</span>
+        <div className="flex flex-col gap-[8px] rounded-[11px] border border-[var(--cf-teal-border)] bg-[var(--cf-teal-bg)] p-[13px]">
+          <div className="flex items-center gap-[5px] text-[12px] font-semibold text-[var(--cf-teal-ink)]">
+            <MapPin className="h-[13.5px] w-[13.5px] shrink-0" />
+            <span>{`真实阅读原句溯源 (${entry.contexts.length})`}</span>
           </div>
 
           <div className="flex flex-col gap-[8px]">
@@ -353,9 +356,9 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
               return (
                 <div
                   key={`${ctx.capturedAt}-${idx}`}
-                  className="rounded-[9px] border border-white/[0.05] bg-[#0A1014] p-[10px]"
+                  className="rounded-[9px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[10px]"
                 >
-                  <p className="m-0 text-[13px] leading-[20px] text-[#E2E8F0]">
+                  <p className="m-0 text-[13px] leading-[20px] text-[var(--cf-ink)]">
                     {renderHighlightedSentence(ctx.sentence, [
                       entry.word,
                       entry.rawQueriedWord,
@@ -363,15 +366,15 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
                   </p>
 
                   {ctx.sentenceTranslation && (
-                    <p className="m-0 mt-[4px] text-[12px] leading-[18px] text-[#94A3B8]">
+                    <p className="m-0 mt-[4px] text-[12px] leading-[18px] text-[var(--cf-muted)]">
                       {ctx.sentenceTranslation}
                     </p>
                   )}
 
-                  <div className="mt-[7px] flex flex-wrap items-center justify-between gap-[8px] text-[11px] text-[#64748B]">
+                  <div className="mt-[7px] flex flex-wrap items-center justify-between gap-[8px] text-[12px] text-[var(--cf-muted)]">
                     <div className="flex min-w-0 items-center gap-[6px]">
                       {ctx.hostname && (
-                        <span className="shrink-0 rounded-[4px] bg-[#14B8A6]/15 px-[6px] py-[1px] font-mono text-[10.5px] text-[#5EEAD4]">
+                        <span className="shrink-0 rounded-[4px] bg-[var(--cf-teal-bg)] px-[6px] py-[1px] font-mono text-[12px] text-[var(--cf-teal-ink)]">
                           {ctx.hostname}
                         </span>
                       )}
@@ -380,20 +383,20 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
                           href={safeUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex min-w-0 items-center gap-[4px] truncate text-[#7DD3FC] no-underline hover:underline"
+                          className="inline-flex min-w-0 items-center gap-[4px] truncate text-[var(--cf-accent-ink)] no-underline hover:underline"
                         >
                           <span className="truncate">{sourceLabel}</span>
-                          <ExternalLink className="h-[11px] w-[11px] shrink-0" />
+                          <ExternalLink className="h-[12px] w-[12px] shrink-0" />
                         </a>
                       ) : (
-                        <span className="truncate text-[#94A3B8]">
+                        <span className="truncate text-[var(--cf-muted)]">
                           {sourceLabel}
                         </span>
                       )}
                     </div>
 
                     {ctx.capturedAt > 0 && (
-                      <span className="shrink-0 font-mono text-[10.5px] text-[#64748B]">
+                      <span className="shrink-0 font-mono text-[12px] text-[var(--cf-faint)]">
                         {formatWordbookDate(ctx.capturedAt)}
                       </span>
                     )}
@@ -406,8 +409,8 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
       )}
 
       {/* 6. 内联个人学习笔记输入与保存 */}
-      <div className="flex items-center gap-[8px] rounded-[10px] border border-white/[0.06] bg-[#0D1017] px-[11px] py-[6px]">
-        <NotebookPen className="h-[14px] w-[14px] shrink-0 text-[#64748B]" />
+      <div className="flex items-center gap-[8px] rounded-[10px] border border-[var(--cf-border)] bg-[var(--cf-well)] px-[11px] py-[6px]">
+        <NotebookPen className="h-[14px] w-[14px] shrink-0 text-[var(--cf-muted)]" />
         <input
           type="text"
           data-testid="cf-wordbook-note-input"
@@ -424,7 +427,7 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
             }
           }}
           placeholder="添加个人记忆口诀、近义词辨析或阅读心得（回车或失焦自动保存）..."
-          className="h-[28px] min-w-0 flex-1 bg-transparent text-[12.5px] text-[#E2E8F0] placeholder-[#5A6475] focus:outline-none"
+          className="h-[28px] min-w-0 flex-1 bg-transparent text-[12.5px] text-[var(--cf-ink)] placeholder-[var(--cf-faint)] focus:outline-none"
         />
 
         {noteDirty && (
@@ -433,7 +436,7 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
             data-testid="cf-wordbook-note-save"
             disabled={savingNote}
             onClick={() => void handleCommitNote()}
-            className="inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-[4px] rounded-[6px] bg-[#0EA5E9]/22 px-[9px] text-[11.5px] font-semibold text-[#7DD3FC] hover:bg-[#0EA5E9]/32 disabled:opacity-50"
+            className="inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-[4px] rounded-[6px] bg-[var(--cf-accent-bg)] px-[9px] text-[12px] font-semibold text-[var(--cf-accent-ink)] hover:opacity-90 disabled:opacity-50"
           >
             <Check className="h-[12px] w-[12px]" />
             <span>保存</span>
@@ -441,7 +444,7 @@ export const WordbookCardItem: React.FC<WordbookCardItemProps> = ({
         )}
 
         {!noteDirty && noteSavedTick && (
-          <span className="inline-flex shrink-0 items-center gap-[3px] text-[11.5px] text-[#34D399]">
+          <span className="inline-flex shrink-0 items-center gap-[3px] text-[12px] text-[var(--cf-ok-ink)]">
             <Check className="h-[12px] w-[12px]" />
             <span>已保存</span>
           </span>

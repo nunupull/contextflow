@@ -24,6 +24,7 @@ import {
   Trash2,
   Zap,
 } from 'lucide-react';
+import { BrandLogo, ThemeModeToggle } from '@/components/BrandLogo';
 import {
   CaretDownSvg,
   ProviderBadgeIcon,
@@ -73,7 +74,7 @@ import {
 } from '@/storage/settings';
 
 // ============================================================
-// ContextFlow AI 网页精翻 — 5 标签页旗舰设置与个人生词本控制中心
+// ContextFlow AI 网页精翻 — 5 标签页扩展设置与个人生词本控制中心
 // Tab 1: 翻译服务 BYOK | Tab 2: AI 专家与术语 | Tab 3: 我的单词本 | Tab 4: 排版与交互 | Tab 5: 缓存与用量
 // ============================================================
 
@@ -710,46 +711,40 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen text-[#F4F4F6]">
+    <div className="min-h-screen bg-[var(--cf-canvas)] text-[var(--cf-ink)]">
       {/* 顶部全局导航栏 */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#0B0D11]/90 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-[var(--cf-border)] bg-[var(--cf-header-bg)] backdrop-blur-md">
         <div className="mx-auto flex max-w-[1120px] items-center justify-between px-[24px] py-[14px]">
           <div className="flex items-center gap-[12px]">
-            <img
-              src="/icon/48.png"
-              alt="ContextFlow"
-              width={36}
-              height={36}
-              className="h-[36px] w-[36px] rounded-[9px] shadow-[0_4px_14px_rgba(14,165,233,0.25)]"
-            />
+            <BrandLogo sizePx={34} />
             <div>
               <div className="flex items-center gap-[8px]">
-                <h1 className="m-0 text-[17px] font-bold tracking-[-0.3px] text-white">
+                <h1 className="m-0 text-[17px] font-bold tracking-[-0.3px] text-[var(--cf-ink)]">
                   {APP_NAME}
                 </h1>
-                <span className="rounded-[5px] border border-[#0EA5E9]/35 bg-[#0EA5E9]/14 px-[7px] py-[1px] text-[11px] font-semibold text-[#7DD3FC]">
-                  v{typeof chrome !== 'undefined' && chrome.runtime?.getManifest ? chrome.runtime.getManifest().version : '1.0.1'} Pure Web
+                <span className="rounded-[5px] border border-[var(--cf-accent-border)] bg-[var(--cf-accent-bg)] px-[7px] py-[1px] text-[12px] font-semibold text-[var(--cf-accent-ink)]">
+                  v{typeof chrome !== 'undefined' && chrome.runtime?.getManifest ? chrome.runtime.getManifest().version : '1.0.3'} Pure Web
                 </span>
               </div>
-              <p className="m-0 mt-[2px] text-[12px] text-[#8E95A5]">
+              <p className="m-0 mt-[2px] text-[12px] text-[var(--cf-muted)]">
                 100% BYOK 自有密钥 · AI 专家智能路由 · 全文上下文关联沉浸式双语网页精翻
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-[10px]">
+          <div className="flex items-center gap-[8px]">
             {toastText && (
               <div
                 data-testid="cf-options-toast"
-                className="flex items-center gap-[6px] rounded-[8px] border border-[#14B8A6]/40 bg-[#112A2A] px-[12px] py-[6px] text-[12.5px] font-medium text-[#5EEAD4]"
+                className="flex items-center gap-[6px] rounded-[8px] border border-[var(--cf-teal-border)] bg-[var(--cf-teal-bg)] px-[12px] py-[6px] text-[12.5px] font-medium text-[var(--cf-teal-ink)]"
               >
                 <Check className="h-[14px] w-[14px]" />
                 <span>{toastText}</span>
               </div>
             )}
 
-            <div className="flex items-center gap-[8px] rounded-[10px] border border-white/[0.06] bg-[#14171F] px-[12px] py-[6px] text-[12px]">
-              <span className="text-[#94A3B8]">默认目标语言:</span>
+            <div className="flex items-center gap-[8px] rounded-[9px] border border-[var(--cf-border)] bg-[var(--cf-card)] px-[11px] py-[6px] text-[12px]">
+              <span className="text-[var(--cf-muted)]">默认目标语言:</span>
               <select
                 aria-label="默认目标语言"
                 value={settings.translation.targetLang}
@@ -759,7 +754,7 @@ export const App: React.FC = () => {
                     '已更新默认目标语言',
                   )
                 }
-                className="cf-native-select cursor-pointer font-semibold text-[#38BDF8] focus:outline-none"
+                className="cf-native-select cursor-pointer font-semibold text-[var(--cf-accent-ink)] focus:outline-none"
               >
                 {TARGET_LANGUAGES.map((lang) => (
                   <option key={lang.code} value={lang.code}>
@@ -768,6 +763,7 @@ export const App: React.FC = () => {
                 ))}
               </select>
             </div>
+            <ThemeModeToggle />
           </div>
         </div>
 
@@ -787,15 +783,15 @@ export const App: React.FC = () => {
                 onClick={() => switchTab(tab.id)}
                 className={`flex min-w-0 flex-1 cursor-pointer items-center gap-[9px] rounded-[11px] border px-[12px] py-[9px] text-left transition-all focus:outline-none ${
                   active
-                    ? 'border-[#0EA5E9]/45 bg-[#13202D] text-white shadow-[0_4px_18px_rgba(14,165,233,0.14)]'
-                    : 'border-white/[0.05] bg-[#13151C] text-[#94A3B8] hover:border-white/[0.12] hover:text-[#E2E8F0]'
+                    ? 'border-[var(--cf-accent-border)] bg-[var(--cf-card)] text-[var(--cf-ink)] shadow-[0_2px_10px_rgba(2,132,199,0.08)]'
+                    : 'border-[var(--cf-border)] bg-[var(--cf-well)] text-[var(--cf-muted)] hover:border-[var(--cf-border-strong)] hover:text-[var(--cf-ink)]'
                 }`}
               >
                 <span
                   className={`inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] ${
                     active
                       ? 'cf-brand-gradient text-white'
-                      : 'bg-white/[0.05] text-[#94A3B8]'
+                      : 'bg-[var(--cf-card)] text-[var(--cf-muted)]'
                   }`}
                 >
                   <Icon className="h-[15px] w-[15px]" />
@@ -806,12 +802,12 @@ export const App: React.FC = () => {
                       {tab.label}
                     </span>
                     {tab.id === 'wordbook' && (
-                      <span className="shrink-0 rounded-[5px] bg-[#0EA5E9]/20 px-[5px] py-[1px] font-mono text-[10.5px] font-semibold text-[#7DD3FC]">
+                      <span className="shrink-0 rounded-[5px] bg-[var(--cf-accent-bg)] px-[5px] py-[1px] font-mono text-[12px] font-semibold text-[var(--cf-accent-ink)]">
                         {wordbookStats.totalCount}
                       </span>
                     )}
                   </div>
-                  <div className="truncate text-[10.5px] text-[#7A8293]">
+                  <div className="truncate text-[12px] text-[var(--cf-faint)]">
                     {tab.subtitle}
                   </div>
                 </div>
@@ -834,10 +830,10 @@ export const App: React.FC = () => {
             {/* 左侧：8 大模型服务列表 */}
             <aside className="col-span-4 flex flex-col gap-[8px]">
               <div className="mb-[4px] flex items-center justify-between px-[4px]">
-                <span className="text-[12.5px] font-semibold text-[#94A3B8]">
+                <span className="text-[12.5px] font-semibold text-[var(--cf-muted)]">
                   预置大模型服务 (8)
                 </span>
-                <span className="text-[11px] text-[#64748B]">
+                <span className="text-[12px] text-[var(--cf-faint)]">
                   密钥仅存本地浏览器
                 </span>
               </div>
@@ -853,26 +849,26 @@ export const App: React.FC = () => {
                     type="button"
                     data-testid={`cf-provider-item-${profile.id}`}
                     onClick={() => setSelectedProviderId(profile.id)}
-                    className={`flex w-full cursor-pointer items-center justify-between rounded-[12px] border px-[12px] py-[11px] text-left transition-all focus:outline-none ${
+                    className={`flex w-full cursor-pointer items-center justify-between rounded-[11px] border px-[12px] py-[11px] text-left transition-all focus:outline-none ${
                       isSelected
-                        ? 'border-[#0EA5E9]/55 bg-[#152230] shadow-sm'
-                        : 'border-white/[0.06] bg-[#14171F] hover:border-white/[0.14]'
+                        ? 'border-[var(--cf-accent-border)] bg-[var(--cf-accent-bg)] shadow-sm'
+                        : 'border-[var(--cf-border)] bg-[var(--cf-card)] hover:border-[var(--cf-border-strong)]'
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-[10px]">
                       <ProviderBadgeIcon providerId={profile.id} sizePx={28} />
                       <div className="min-w-0">
                         <div className="flex items-center gap-[6px]">
-                          <span className="truncate text-[13.5px] font-semibold text-[#F1F5F9]">
+                          <span className="truncate text-[13.5px] font-semibold text-[var(--cf-ink)]">
                             {profile.name}
                           </span>
                           {isActive && (
-                            <span className="shrink-0 rounded-[4px] bg-[#0EA5E9]/20 px-[5px] py-[1px] text-[10px] font-semibold text-[#7DD3FC]">
+                            <span className="shrink-0 rounded-[4px] bg-[var(--cf-accent-bg)] px-[5px] py-[1px] text-[12px] font-semibold text-[var(--cf-accent-ink)]">
                               当前启用
                             </span>
                           )}
                         </div>
-                        <div className="mt-[1px] truncate text-[11.5px] text-[#7A8293]">
+                        <div className="mt-[1px] truncate text-[12px] text-[var(--cf-muted)]">
                           {profile.model || '待配置模型'}
                         </div>
                       </div>
@@ -881,7 +877,7 @@ export const App: React.FC = () => {
                     <span
                       title={configured ? '已配置' : '未配置密钥'}
                       className={`h-[8px] w-[8px] shrink-0 rounded-full ${
-                        configured ? 'bg-[#10B981]' : 'bg-[#475569]'
+                        configured ? 'bg-[#10B981]' : 'bg-[var(--cf-switch-off)]'
                       }`}
                     />
                   </button>
@@ -889,16 +885,16 @@ export const App: React.FC = () => {
               })}
 
               {/* 故障转移与全局采样温度 */}
-              <div className="mt-[8px] rounded-[12px] border border-white/[0.06] bg-[#14171F] p-[14px]">
-                <div className="mb-[10px] text-[12.5px] font-semibold text-[#CBD5E1]">
+              <div className="mt-[8px] rounded-[12px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[14px]">
+                <div className="mb-[10px] text-[12.5px] font-semibold text-[var(--cf-ink-2)]">
                   高可用故障转移与采样参数
                 </div>
 
                 <label className="mb-[10px] block">
-                  <span className="mb-[4px] block text-[11.5px] text-[#94A3B8]">
+                  <span className="mb-[4px] block text-[12px] text-[var(--cf-muted)]">
                     备用自动降级服务（主服务限流或超时时启用）
                   </span>
-                  <div className="relative flex h-[34px] items-center rounded-[8px] border border-white/[0.1] bg-[#0E1117] px-[10px]">
+                  <div className="relative flex h-[34px] items-center rounded-[8px] border border-[var(--cf-border-strong)] bg-[var(--cf-well)] px-[10px]">
                     <select
                       data-testid="cf-fallback-provider-select"
                       value={settings.llm.fallbackProfileId || ''}
@@ -924,9 +920,9 @@ export const App: React.FC = () => {
                 </label>
 
                 <label className="block">
-                  <div className="mb-[4px] flex items-center justify-between text-[11.5px] text-[#94A3B8]">
+                  <div className="mb-[4px] flex items-center justify-between text-[12px] text-[var(--cf-muted)]">
                     <span>翻译采样温度 (Temperature)</span>
-                    <span className="font-mono text-[#38BDF8]">
+                    <span className="font-mono font-semibold text-[var(--cf-accent-ink)]">
                       {settings.llm.temperature.toFixed(2)}
                     </span>
                   </div>
@@ -941,15 +937,15 @@ export const App: React.FC = () => {
                         llm: { temperature: Number(e.target.value) },
                       })
                     }
-                    className="w-full accent-[#0EA5E9]"
+                    className="w-full accent-[#0284C7]"
                   />
                 </label>
               </div>
             </aside>
 
             {/* 右侧：当前选中服务配置详情卡片 */}
-            <section className="col-span-8 rounded-[16px] border border-white/[0.07] bg-[#14171F] p-[22px]">
-              <div className="flex items-center justify-between border-b border-white/[0.06] pb-[16px]">
+            <section className="col-span-8 rounded-[14px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[22px]">
+              <div className="flex items-center justify-between border-b border-[var(--cf-border)] pb-[16px]">
                 <div className="flex items-center gap-[12px]">
                   <ProviderBadgeIcon
                     providerId={selectedProfile.id}
@@ -957,14 +953,14 @@ export const App: React.FC = () => {
                   />
                   <div>
                     <div className="flex items-center gap-[8px]">
-                      <h2 className="m-0 text-[16px] font-bold text-white">
+                      <h2 className="m-0 text-[16px] font-bold text-[var(--cf-ink)]">
                         {selectedProfile.name}
                       </h2>
-                      <span className="rounded-[5px] bg-white/[0.06] px-[7px] py-[2px] font-mono text-[11px] text-[#94A3B8]">
+                      <span className="rounded-[5px] bg-[var(--cf-well)] px-[7px] py-[2px] font-mono text-[12px] text-[var(--cf-muted)]">
                         {selectedProfile.kind}
                       </span>
                     </div>
-                    <p className="m-0 mt-[2px] text-[12px] text-[#8E95A5]">
+                    <p className="m-0 mt-[2px] text-[12px] text-[var(--cf-muted)]">
                       直连官方或自建兼容网关，无任何第三方中转服务器记录您的网页文本与密钥
                     </p>
                   </div>
@@ -986,7 +982,7 @@ export const App: React.FC = () => {
                       设为当前默认服务
                     </button>
                   ) : (
-                    <span className="inline-flex items-center gap-[5px] rounded-[9px] border border-[#10B981]/35 bg-[#10B981]/12 px-[12px] py-[7px] text-[12px] font-semibold text-[#34D399]">
+                    <span className="inline-flex items-center gap-[5px] rounded-[9px] border border-[var(--cf-ok-border)] bg-[var(--cf-ok-bg)] px-[12px] py-[7px] text-[12px] font-semibold text-[var(--cf-ok-ink)]">
                       <CheckCircle2 className="h-[14px] w-[14px]" />
                       当前默认翻译服务
                     </span>
@@ -1000,12 +996,12 @@ export const App: React.FC = () => {
                   <div className="mb-[6px] flex items-center justify-between">
                     <label
                       htmlFor="cf-options-apikey-input"
-                      className="text-[13px] font-semibold text-[#E2E8F0]"
+                      className="text-[13px] font-semibold text-[var(--cf-ink-2)]"
                     >
                       API Key（密钥）
                     </label>
                     {selectedProfile.id === 'ollama' && (
-                      <span className="text-[11.5px] text-[#34D399]">
+                      <span className="text-[12px] text-[var(--cf-ok-ink)]">
                         本地 Ollama 服务无需填写 API Key
                       </span>
                     )}
@@ -1026,13 +1022,13 @@ export const App: React.FC = () => {
                           ? '本地推理服务可留空'
                           : `粘贴 ${selectedProfile.name} 的 API Key`
                       }
-                      className="h-[40px] w-full rounded-[10px] border border-white/[0.1] bg-[#0D1017] pl-[12px] pr-[40px] font-mono text-[13px] text-[#F8FAFC] placeholder-[#5A6475] focus:border-[#38BDF8] focus:outline-none"
+                      className="h-[40px] w-full rounded-[9px] border border-[var(--cf-border-strong)] bg-[var(--cf-well)] pl-[12px] pr-[40px] font-mono text-[13px] text-[var(--cf-ink)] placeholder-[var(--cf-faint)] focus:border-[#0284C7] focus:outline-none"
                     />
                     <button
                       type="button"
                       aria-label={showApiKey ? '隐藏密钥' : '显示密钥'}
                       onClick={() => setShowApiKey((v) => !v)}
-                      className="absolute right-[10px] cursor-pointer text-[#7A8293] hover:text-[#E2E8F0]"
+                      className="absolute right-[10px] cursor-pointer text-[var(--cf-muted)] hover:text-[var(--cf-ink)]"
                     >
                       {showApiKey ? (
                         <EyeOff className="h-[16px] w-[16px]" />
@@ -1048,7 +1044,7 @@ export const App: React.FC = () => {
                   <div className="mb-[6px] flex items-center justify-between">
                     <label
                       htmlFor="cf-options-baseurl-input"
-                      className="text-[13px] font-semibold text-[#E2E8F0]"
+                      className="text-[13px] font-semibold text-[var(--cf-ink-2)]"
                     >
                       接口地址 (Base URL)
                     </label>
@@ -1057,7 +1053,7 @@ export const App: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => void handleResetProviderToPreset()}
-                          className="cursor-pointer text-[11.5px] text-[#38BDF8] hover:text-[#7DD3FC]"
+                          className="cursor-pointer text-[12px] font-medium text-[var(--cf-accent-ink)] hover:underline"
                         >
                           恢复官方默认地址与模型
                         </button>
@@ -1074,7 +1070,7 @@ export const App: React.FC = () => {
                       })
                     }
                     placeholder="https://api.deepseek.com/v1"
-                    className="h-[40px] w-full rounded-[10px] border border-white/[0.1] bg-[#0D1017] px-[12px] font-mono text-[13px] text-[#F8FAFC] placeholder-[#5A6475] focus:border-[#38BDF8] focus:outline-none"
+                    className="h-[40px] w-full rounded-[9px] border border-[var(--cf-border-strong)] bg-[var(--cf-well)] px-[12px] font-mono text-[13px] text-[var(--cf-ink)] placeholder-[var(--cf-faint)] focus:border-[#0284C7] focus:outline-none"
                   />
                 </div>
 
@@ -1082,7 +1078,7 @@ export const App: React.FC = () => {
                 <div>
                   <label
                     htmlFor="cf-options-model-input"
-                    className="mb-[6px] block text-[13px] font-semibold text-[#E2E8F0]"
+                    className="mb-[6px] block text-[13px] font-semibold text-[var(--cf-ink-2)]"
                   >
                     模型名称 (Model ID)
                   </label>
@@ -1097,14 +1093,14 @@ export const App: React.FC = () => {
                       })
                     }
                     placeholder="输入或选择下方推荐模型名称"
-                    className="h-[40px] w-full rounded-[10px] border border-white/[0.1] bg-[#0D1017] px-[12px] font-mono text-[13px] text-[#F8FAFC] placeholder-[#5A6475] focus:border-[#38BDF8] focus:outline-none"
+                    className="h-[40px] w-full rounded-[9px] border border-[var(--cf-border-strong)] bg-[var(--cf-well)] px-[12px] font-mono text-[13px] text-[var(--cf-ink)] placeholder-[var(--cf-faint)] focus:border-[#0284C7] focus:outline-none"
                   />
 
                   {selectedProfile.availableModels &&
                     selectedProfile.availableModels.length > 0 && (
                       <div className="mt-[8px] flex flex-wrap items-center gap-[6px]">
-                        <span className="text-[11.5px] text-[#7A8293]">
-                          推荐极速精翻模型:
+                        <span className="text-[12px] text-[var(--cf-muted)]">
+                          推荐精翻模型:
                         </span>
                         {selectedProfile.availableModels.map((modelName) => {
                           const active = selectedProfile.model === modelName;
@@ -1118,10 +1114,10 @@ export const App: React.FC = () => {
                                   `已切换模型为 ${modelName}`,
                                 )
                               }
-                              className={`cursor-pointer rounded-[6px] border px-[8px] py-[3px] font-mono text-[11.5px] transition-colors ${
+                              className={`cursor-pointer rounded-[6px] border px-[8px] py-[3px] font-mono text-[12px] transition-colors ${
                                 active
-                                  ? 'border-[#0EA5E9]/50 bg-[#0EA5E9]/18 text-[#7DD3FC]'
-                                  : 'border-white/[0.08] bg-[#0E1117] text-[#94A3B8] hover:border-white/[0.16] hover:text-white'
+                                  ? 'border-[var(--cf-accent-border)] bg-[var(--cf-accent-bg)] font-semibold text-[var(--cf-accent-ink)]'
+                                  : 'border-[var(--cf-border)] bg-[var(--cf-well)] text-[var(--cf-muted)] hover:border-[var(--cf-border-strong)] hover:text-[var(--cf-ink)]'
                               }`}
                             >
                               {modelName}
@@ -1132,14 +1128,14 @@ export const App: React.FC = () => {
                     )}
                 </div>
 
-                {/* Gemini 2.5 Thinking Budget 极速优化开关 */}
+                {/* Gemini 2.5 Thinking Budget 优化开关 */}
                 {selectedProfile.kind === 'gemini' && (
-                  <div className="flex items-center justify-between rounded-[10px] border border-white/[0.06] bg-[#10131B] px-[14px] py-[10px]">
+                  <div className="flex items-center justify-between rounded-[10px] border border-[var(--cf-border)] bg-[var(--cf-well)] px-[14px] py-[10px]">
                     <div>
-                      <div className="text-[13px] font-medium text-[#E2E8F0]">
-                        极速零思考预算模式 (`thinkingBudget: 0`)
+                      <div className="text-[13px] font-medium text-[var(--cf-ink)]">
+                        快速零思考预算模式 (`thinkingBudget: 0`)
                       </div>
-                      <div className="text-[11.5px] text-[#7A8293]">
+                      <div className="text-[12px] text-[var(--cf-muted)]">
                         关闭冗余推理链以降低 75% 首字延迟并节省输出 Token 成本
                       </div>
                     </div>
@@ -1150,20 +1146,20 @@ export const App: React.FC = () => {
                           thinkingBudget: fast ? 0 : 1024,
                         })
                       }
-                      ariaLabel="极速零思考预算模式"
+                      ariaLabel="快速零思考预算模式"
                     />
                   </div>
                 )}
 
                 {/* 底部操作栏：一键测试连接 + 延迟徽章 */}
-                <div className="mt-[4px] flex flex-wrap items-center justify-between gap-[12px] border-t border-white/[0.06] pt-[16px]">
+                <div className="mt-[4px] flex flex-wrap items-center justify-between gap-[12px] border-t border-[var(--cf-border)] pt-[16px]">
                   <div className="flex items-center gap-[10px]">
                     <button
                       type="button"
                       data-testid="cf-test-llm-btn"
                       disabled={testingLlm}
                       onClick={() => void handleTestLlmConnection()}
-                      className="cf-brand-gradient inline-flex h-[38px] cursor-pointer items-center gap-[7px] rounded-[10px] px-[16px] text-[13px] font-semibold text-white shadow-sm transition-opacity disabled:opacity-60"
+                      className="cf-brand-gradient inline-flex h-[38px] cursor-pointer items-center gap-[7px] rounded-[9px] px-[16px] text-[13px] font-semibold text-white shadow-sm transition-opacity disabled:opacity-60"
                     >
                       {testingLlm ? (
                         <Loader2 className="h-[15px] w-[15px] animate-spin" />
@@ -1182,7 +1178,7 @@ export const App: React.FC = () => {
                           `已保存 ${selectedProfile.name} 配置`,
                         )
                       }
-                      className="inline-flex h-[38px] cursor-pointer items-center gap-[6px] rounded-[10px] border border-white/[0.1] bg-[#1A1E29] px-[14px] text-[13px] font-medium text-[#E2E8F0] hover:bg-[#222736]"
+                      className="inline-flex h-[38px] cursor-pointer items-center gap-[6px] rounded-[9px] border border-[var(--cf-border-strong)] bg-[var(--cf-well)] px-[14px] text-[13px] font-medium text-[var(--cf-ink-2)] hover:bg-[var(--cf-well-hover)]"
                     >
                       <Check className="h-[14px] w-[14px]" />
                       <span>保存配置</span>
@@ -1194,20 +1190,20 @@ export const App: React.FC = () => {
                       data-testid="cf-test-llm-result"
                       className={`inline-flex items-center gap-[7px] rounded-[9px] border px-[12px] py-[7px] text-[12.5px] font-medium ${
                         activeTestResult.ok
-                          ? 'border-[#10B981]/40 bg-[#0F2922] text-[#6EE7B7]'
-                          : 'border-[#F43F5E]/40 bg-[#2C151D] text-[#FDA4AF]'
+                          ? 'border-[var(--cf-ok-border)] bg-[var(--cf-ok-bg)] text-[var(--cf-ok-ink)]'
+                          : 'border-[var(--cf-err-border)] bg-[var(--cf-err-bg)] text-[var(--cf-err-ink)]'
                       }`}
                     >
                       {activeTestResult.ok ? (
                         <>
-                          <CheckCircle2 className="h-[15px] w-[15px] shrink-0 text-[#34D399]" />
+                          <CheckCircle2 className="h-[15px] w-[15px] shrink-0" />
                           <span>
                             {`连接成功 · ${activeTestResult.latencyMs ?? 0} ms`}
                           </span>
                         </>
                       ) : (
                         <>
-                          <ShieldAlert className="h-[15px] w-[15px] shrink-0 text-[#FB7185]" />
+                          <ShieldAlert className="h-[15px] w-[15px] shrink-0" />
                           <span>
                             {activeTestResult.error ||
                               activeTestResult.message ||
@@ -1232,29 +1228,29 @@ export const App: React.FC = () => {
             className="flex flex-col gap-[22px]"
           >
             {/* 顶部全局精翻策略开关与默认专家模式 */}
-            <section className="flex flex-wrap items-center justify-between gap-[16px] rounded-[16px] border border-white/[0.07] bg-[#14171F] p-[20px]">
+            <section className="flex flex-wrap items-center justify-between gap-[16px] rounded-[14px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[20px]">
               <div className="flex items-center gap-[12px]">
-                <div className="cf-brand-gradient flex h-[40px] w-[40px] items-center justify-center rounded-[11px] text-white">
+                <div className="cf-brand-gradient flex h-[40px] w-[40px] items-center justify-center rounded-[10px] text-white">
                   <Sparkles className="h-[20px] w-[20px]" />
                 </div>
                 <div>
                   <div className="flex items-center gap-[8px]">
-                    <h2 className="m-0 text-[15.5px] font-bold text-white">
+                    <h2 className="m-0 text-[15.5px] font-bold text-[var(--cf-ink)]">
                       全文上下文 AI 精翻与智能专家路由
                     </h2>
-                    <span className="cf-pro-pill rounded-[5px] px-[6px] py-[1px] text-[11px] font-bold text-white">
+                    <span className="cf-pro-pill rounded-[5px] px-[6px] py-[1px] text-[12px] font-bold text-white">
                       Pro
                     </span>
                   </div>
-                  <p className="m-0 mt-[2px] text-[12px] text-[#8E95A5]">
+                  <p className="m-0 mt-[2px] text-[12px] text-[var(--cf-muted)]">
                     开启后自动执行 Pre-Flight 全文语义预读、锁定跨段落多义专业术语，并注入前后文滑动窗口消解指代歧义
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-[14px]">
-                <div className="relative flex h-[36px] items-center rounded-[9px] border border-white/[0.1] bg-[#0D1017] px-[11px]">
-                  <span className="mr-[6px] text-[12px] text-[#94A3B8]">
+                <div className="relative flex h-[36px] items-center rounded-[9px] border border-[var(--cf-border-strong)] bg-[var(--cf-well)] px-[11px]">
+                  <span className="mr-[6px] text-[12px] text-[var(--cf-muted)]">
                     默认路由:
                   </span>
                   <select
@@ -1266,7 +1262,7 @@ export const App: React.FC = () => {
                         '已更新默认 AI 专家策略',
                       )
                     }
-                    className="cf-native-select cursor-pointer pr-[16px] text-[12.5px] font-semibold text-[#F8FAFC] focus:outline-none"
+                    className="cf-native-select cursor-pointer pr-[16px] text-[12.5px] font-semibold text-[var(--cf-ink)] focus:outline-none"
                   >
                     <option value="auto">智能选择（按域名与文章语义自动匹配）</option>
                     {BUILTIN_DOMAIN_EXPERTS.map((exp) => (
@@ -1300,13 +1296,13 @@ export const App: React.FC = () => {
             {/* 自定义 AI 专家管理器 + 全局强制术语表 双栏 */}
             <div className="grid grid-cols-12 gap-[20px]">
               {/* 左栏 (7 cols)：自定义 AI 专家创建与管理 */}
-              <section className="col-span-7 rounded-[16px] border border-white/[0.07] bg-[#14171F] p-[20px]">
+              <section className="col-span-7 rounded-[14px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[20px]">
                 <div className="mb-[14px] flex items-center justify-between">
                   <div>
-                    <h3 className="m-0 text-[15px] font-bold text-white">
+                    <h3 className="m-0 text-[15px] font-bold text-[var(--cf-ink)]">
                       自定义 AI 翻译专家（支持 URL 通配符自动路由）
                     </h3>
-                    <p className="m-0 mt-[2px] text-[12px] text-[#8E95A5]">
+                    <p className="m-0 mt-[2px] text-[12px] text-[var(--cf-muted)]">
                       处于「智能选择」模式时，命中自定义 URL 规则的网页将最高优先级自动路由至您的专属专家
                     </p>
                   </div>
@@ -1314,7 +1310,7 @@ export const App: React.FC = () => {
                     <button
                       type="button"
                       onClick={resetCustomExpertForm}
-                      className="cursor-pointer text-[12px] text-[#38BDF8] hover:underline"
+                      className="cursor-pointer text-[12px] font-medium text-[var(--cf-accent-ink)] hover:underline"
                     >
                       取消编辑
                     </button>
@@ -1324,11 +1320,11 @@ export const App: React.FC = () => {
                 {/* 内联创建/编辑表单 */}
                 <div
                   data-testid="cf-custom-expert-form"
-                  className="flex flex-col gap-[10px] rounded-[12px] border border-white/[0.06] bg-[#0E1117] p-[14px]"
+                  className="flex flex-col gap-[10px] rounded-[11px] border border-[var(--cf-border)] bg-[var(--cf-well)] p-[14px]"
                 >
                   <div className="grid grid-cols-2 gap-[10px]">
                     <div>
-                      <label className="mb-[4px] block text-[11.5px] font-medium text-[#94A3B8]">
+                      <label className="mb-[4px] block text-[12px] font-medium text-[var(--cf-muted)]">
                         专家名称 *
                       </label>
                       <input
@@ -1337,11 +1333,11 @@ export const App: React.FC = () => {
                         value={customName}
                         onChange={(e) => setCustomName(e.target.value)}
                         placeholder="如：量子计算期刊专家"
-                        className="h-[34px] w-full rounded-[8px] border border-white/[0.1] bg-[#141821] px-[10px] text-[12.5px] text-white placeholder-[#5A6475] focus:border-[#38BDF8] focus:outline-none"
+                        className="h-[34px] w-full rounded-[8px] border border-[var(--cf-border-strong)] bg-[var(--cf-card)] px-[10px] text-[12.5px] text-[var(--cf-ink)] placeholder-[var(--cf-faint)] focus:border-[#0284C7] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="mb-[4px] block text-[11.5px] font-medium text-[#94A3B8]">
+                      <label className="mb-[4px] block text-[12px] font-medium text-[var(--cf-muted)]">
                         弹窗徽章简称
                       </label>
                       <input
@@ -1350,13 +1346,13 @@ export const App: React.FC = () => {
                         value={customBadge}
                         onChange={(e) => setCustomBadge(e.target.value)}
                         placeholder="如：量子物理（默认取名称前8字）"
-                        className="h-[34px] w-full rounded-[8px] border border-white/[0.1] bg-[#141821] px-[10px] text-[12.5px] text-white placeholder-[#5A6475] focus:border-[#38BDF8] focus:outline-none"
+                        className="h-[34px] w-full rounded-[8px] border border-[var(--cf-border-strong)] bg-[var(--cf-card)] px-[10px] text-[12.5px] text-[var(--cf-ink)] placeholder-[var(--cf-faint)] focus:border-[#0284C7] focus:outline-none"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="mb-[4px] block text-[11.5px] font-medium text-[#94A3B8]">
+                    <label className="mb-[4px] block text-[12px] font-medium text-[var(--cf-muted)]">
                       URL / 域名通配符自动匹配规则（多个规则用逗号或换行分隔）
                     </label>
                     <input
@@ -1365,12 +1361,12 @@ export const App: React.FC = () => {
                       value={customUrls}
                       onChange={(e) => setCustomUrls(e.target.value)}
                       placeholder="例如：*.quantum-journal.org, /custom-article*, *://127.0.0.1:*/custom*"
-                      className="h-[34px] w-full rounded-[8px] border border-white/[0.1] bg-[#141821] px-[10px] font-mono text-[12px] text-white placeholder-[#5A6475] focus:border-[#38BDF8] focus:outline-none"
+                      className="h-[34px] w-full rounded-[8px] border border-[var(--cf-border-strong)] bg-[var(--cf-card)] px-[10px] font-mono text-[12px] text-[var(--cf-ink)] placeholder-[var(--cf-faint)] focus:border-[#0284C7] focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-[4px] block text-[11.5px] font-medium text-[#94A3B8]">
+                    <label className="mb-[4px] block text-[12px] font-medium text-[var(--cf-muted)]">
                       自定义系统提示词 (System Prompt) *
                     </label>
                     <textarea
@@ -1379,12 +1375,12 @@ export const App: React.FC = () => {
                       value={customPrompt}
                       onChange={(e) => setCustomPrompt(e.target.value)}
                       placeholder="描述该领域的译风规范、专有概念处理准则与句式偏好..."
-                      className="w-full rounded-[8px] border border-white/[0.1] bg-[#141821] p-[10px] text-[12.5px] leading-[18px] text-white placeholder-[#5A6475] focus:border-[#38BDF8] focus:outline-none"
+                      className="w-full rounded-[8px] border border-[var(--cf-border-strong)] bg-[var(--cf-card)] p-[10px] text-[12.5px] leading-[18px] text-[var(--cf-ink)] placeholder-[var(--cf-faint)] focus:border-[#0284C7] focus:outline-none"
                     />
                   </div>
 
                   {expertFormError && (
-                    <div className="text-[12px] text-[#FB7185]">
+                    <div className="text-[12px] text-[var(--cf-err-ink)]">
                       {expertFormError}
                     </div>
                   )}
@@ -1410,7 +1406,7 @@ export const App: React.FC = () => {
                   className="mt-[14px] flex flex-col gap-[8px]"
                 >
                   {settings.refine.customExperts.length === 0 ? (
-                    <div className="rounded-[10px] border border-dashed border-white/[0.08] py-[14px] text-center text-[12px] text-[#64748B]">
+                    <div className="rounded-[10px] border border-dashed border-[var(--cf-border-strong)] py-[14px] text-center text-[12px] text-[var(--cf-faint)]">
                       暂无自定义专家，在上方填写名称、URL 规则与提示词即可一键创建
                     </div>
                   ) : (
@@ -1418,26 +1414,26 @@ export const App: React.FC = () => {
                       <div
                         key={item.id}
                         data-testid={`cf-custom-expert-item-${item.id}`}
-                        className="flex items-start justify-between gap-[10px] rounded-[10px] border border-white/[0.07] bg-[#10131B] p-[12px]"
+                        className="flex items-start justify-between gap-[10px] rounded-[10px] border border-[var(--cf-border)] bg-[var(--cf-well)] p-[12px]"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-[6px]">
-                            <span className="text-[13.5px] font-semibold text-white">
+                            <span className="text-[13.5px] font-semibold text-[var(--cf-ink)]">
                               {item.name}
                             </span>
-                            <span className="rounded-[4px] bg-[#14B8A6]/18 px-[6px] py-[1px] text-[11px] font-medium text-[#5EEAD4]">
+                            <span className="rounded-[4px] bg-[var(--cf-teal-bg)] px-[6px] py-[1px] text-[12px] font-medium text-[var(--cf-teal-ink)]">
                               {item.badge}
                             </span>
                             {(item.urlPatterns ?? []).map((pat) => (
                               <span
                                 key={pat}
-                                className="rounded-[4px] bg-white/[0.06] px-[6px] py-[1px] font-mono text-[10.5px] text-[#93C5FD]"
+                                className="rounded-[4px] bg-[var(--cf-card)] px-[6px] py-[1px] font-mono text-[12px] text-[var(--cf-accent-ink)]"
                               >
                                 {pat}
                               </span>
                             ))}
                           </div>
-                          <p className="m-0 mt-[4px] line-clamp-2 text-[12px] text-[#94A3B8]">
+                          <p className="m-0 mt-[4px] line-clamp-2 text-[12px] text-[var(--cf-muted)]">
                             {item.systemPrompt}
                           </p>
                         </div>
@@ -1448,7 +1444,7 @@ export const App: React.FC = () => {
                             data-testid={`cf-edit-custom-expert-${item.id}`}
                             title="编辑专家"
                             onClick={() => handleEditCustomExpert(item)}
-                            className="inline-flex h-[28px] w-[28px] cursor-pointer items-center justify-center rounded-[6px] text-[#94A3B8] hover:bg-white/[0.07] hover:text-white"
+                            className="inline-flex h-[28px] w-[28px] cursor-pointer items-center justify-center rounded-[6px] text-[var(--cf-muted)] hover:bg-[var(--cf-card)] hover:text-[var(--cf-ink)]"
                           >
                             <Pencil className="h-[13.5px] w-[13.5px]" />
                           </button>
@@ -1457,7 +1453,7 @@ export const App: React.FC = () => {
                             data-testid={`cf-delete-custom-expert-${item.id}`}
                             title="删除专家"
                             onClick={() => void handleDeleteCustomExpert(item.id)}
-                            className="inline-flex h-[28px] w-[28px] cursor-pointer items-center justify-center rounded-[6px] text-[#94A3B8] hover:bg-[#F43F5E]/15 hover:text-[#FB7185]"
+                            className="inline-flex h-[28px] w-[28px] cursor-pointer items-center justify-center rounded-[6px] text-[var(--cf-muted)] hover:bg-[var(--cf-err-bg)] hover:text-[var(--cf-err-ink)]"
                           >
                             <Trash2 className="h-[13.5px] w-[13.5px]" />
                           </button>
@@ -1469,20 +1465,20 @@ export const App: React.FC = () => {
               </section>
 
               {/* 右栏 (5 cols)：全局强制术语表 (Mandatory Glossary) */}
-              <section className="col-span-5 rounded-[16px] border border-white/[0.07] bg-[#14171F] p-[20px]">
+              <section className="col-span-5 rounded-[14px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[20px]">
                 <div className="mb-[14px]">
                   <div className="flex items-center gap-[7px]">
-                    <BookMarked className="h-[16px] w-[16px] text-[#38BDF8]" />
-                    <h3 className="m-0 text-[15px] font-bold text-white">
+                    <BookMarked className="h-[16px] w-[16px] text-[var(--cf-accent-ink)]" />
+                    <h3 className="m-0 text-[15px] font-bold text-[var(--cf-ink)]">
                       全局强制术语表 ({settings.translation.customGlossary.length})
                     </h3>
                   </div>
-                  <p className="m-0 mt-[2px] text-[12px] text-[#8E95A5]">
+                  <p className="m-0 mt-[2px] text-[12px] text-[var(--cf-muted)]">
                     最高优先级覆盖自动提取术语，确保专有名词、品牌与行业概念跨全网严格统一
                   </p>
                 </div>
 
-                <div className="flex flex-col gap-[8px] rounded-[12px] border border-white/[0.06] bg-[#0E1117] p-[12px]">
+                <div className="flex flex-col gap-[8px] rounded-[11px] border border-[var(--cf-border)] bg-[var(--cf-well)] p-[12px]">
                   <div className="grid grid-cols-2 gap-[8px]">
                     <input
                       type="text"
@@ -1490,7 +1486,7 @@ export const App: React.FC = () => {
                       value={glossarySource}
                       onChange={(e) => setGlossarySource(e.target.value)}
                       placeholder="原文术语 (如 agency)"
-                      className="h-[34px] rounded-[8px] border border-white/[0.1] bg-[#141821] px-[10px] text-[12.5px] text-white placeholder-[#5A6475] focus:border-[#38BDF8] focus:outline-none"
+                      className="h-[34px] rounded-[8px] border border-[var(--cf-border-strong)] bg-[var(--cf-card)] px-[10px] text-[12.5px] text-[var(--cf-ink)] placeholder-[var(--cf-faint)] focus:border-[#0284C7] focus:outline-none"
                     />
                     <input
                       type="text"
@@ -1501,19 +1497,19 @@ export const App: React.FC = () => {
                       }
                       onChange={(e) => setGlossaryTarget(e.target.value)}
                       placeholder="强制译名 (如 能动性)"
-                      className="h-[34px] rounded-[8px] border border-white/[0.1] bg-[#141821] px-[10px] text-[12.5px] text-white placeholder-[#5A6475] focus:border-[#38BDF8] focus:outline-none disabled:opacity-50"
+                      className="h-[34px] rounded-[8px] border border-[var(--cf-border-strong)] bg-[var(--cf-card)] px-[10px] text-[12.5px] text-[var(--cf-ink)] placeholder-[var(--cf-faint)] focus:border-[#0284C7] focus:outline-none disabled:opacity-50"
                     />
                   </div>
 
                   <div className="flex items-center justify-between pt-[2px]">
-                    <label className="flex cursor-pointer items-center gap-[6px] text-[12px] text-[#94A3B8]">
+                    <label className="flex cursor-pointer items-center gap-[6px] text-[12px] text-[var(--cf-muted)]">
                       <input
                         type="checkbox"
                         checked={glossaryKeepOriginal}
                         onChange={(e) =>
                           setGlossaryKeepOriginal(e.target.checked)
                         }
-                        className="accent-[#0EA5E9]"
+                        className="accent-[#0284C7]"
                       />
                       <span>强制保留原文不译</span>
                     </label>
@@ -1522,7 +1518,7 @@ export const App: React.FC = () => {
                       type="button"
                       data-testid="cf-glossary-add-btn"
                       onClick={() => void handleAddGlossaryEntry()}
-                      className="inline-flex h-[30px] cursor-pointer items-center gap-[5px] rounded-[7px] bg-[#0EA5E9]/20 px-[11px] text-[12px] font-semibold text-[#7DD3FC] hover:bg-[#0EA5E9]/30"
+                      className="inline-flex h-[30px] cursor-pointer items-center gap-[5px] rounded-[7px] bg-[var(--cf-accent-bg)] px-[11px] text-[12px] font-semibold text-[var(--cf-accent-ink)] hover:opacity-90"
                     >
                       <Plus className="h-[13px] w-[13px]" />
                       <span>添加术语</span>
@@ -1535,21 +1531,21 @@ export const App: React.FC = () => {
                   className="mt-[12px] flex max-h-[280px] flex-col gap-[6px] overflow-y-auto"
                 >
                   {settings.translation.customGlossary.length === 0 ? (
-                    <div className="rounded-[10px] border border-dashed border-white/[0.08] py-[18px] text-center text-[12px] text-[#64748B]">
+                    <div className="rounded-[10px] border border-dashed border-[var(--cf-border-strong)] py-[18px] text-center text-[12px] text-[var(--cf-faint)]">
                       尚未配置强制术语，翻译时将由 AI 预读全文自动锁定核心术语
                     </div>
                   ) : (
                     settings.translation.customGlossary.map((entry) => (
                       <div
                         key={entry.source}
-                        className="flex items-center justify-between rounded-[8px] border border-white/[0.06] bg-[#10131B] px-[10px] py-[7px] text-[12.5px]"
+                        className="flex items-center justify-between rounded-[8px] border border-[var(--cf-border)] bg-[var(--cf-well)] px-[10px] py-[7px] text-[12.5px]"
                       >
                         <div className="min-w-0 truncate">
-                          <span className="font-semibold text-[#F1F5F9]">
+                          <span className="font-semibold text-[var(--cf-ink)]">
                             {entry.source}
                           </span>
-                          <span className="mx-[6px] text-[#64748B]">→</span>
-                          <span className="text-[#5EEAD4]">
+                          <span className="mx-[6px] text-[var(--cf-faint)]">→</span>
+                          <span className="font-medium text-[var(--cf-teal-ink)]">
                             {entry.keepOriginal
                               ? `${entry.source} (保留原文)`
                               : entry.target}
@@ -1561,7 +1557,7 @@ export const App: React.FC = () => {
                           onClick={() =>
                             void handleRemoveGlossaryEntry(entry.source)
                           }
-                          className="ml-[8px] cursor-pointer text-[#7A8293] hover:text-[#FB7185]"
+                          className="ml-[8px] cursor-pointer text-[var(--cf-muted)] hover:text-[var(--cf-err-ink)]"
                         >
                           <Trash2 className="h-[13.5px] w-[13.5px]" />
                         </button>
@@ -1573,18 +1569,18 @@ export const App: React.FC = () => {
             </div>
 
             {/* 内置 18 大领域与风格专家全景图鉴 */}
-            <section className="rounded-[16px] border border-white/[0.07] bg-[#14171F] p-[20px]">
+            <section className="rounded-[14px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[20px]">
               <div className="mb-[16px] flex flex-wrap items-center justify-between gap-[10px]">
                 <div>
-                  <h3 className="m-0 text-[15px] font-bold text-white">
+                  <h3 className="m-0 text-[15px] font-bold text-[var(--cf-ink)]">
                     内置 18 大垂直领域与译文风格 AI 专家库
                   </h3>
-                  <p className="m-0 mt-[2px] text-[12px] text-[#8E95A5]">
+                  <p className="m-0 mt-[2px] text-[12px] text-[var(--cf-muted)]">
                     智能路由自动识别 Noema 思想随笔、ArXiv 学术论文、GitHub 技术文档、Bloomberg 财经报道等语境
                   </p>
                 </div>
 
-                <div className="flex items-center gap-[6px] rounded-[9px] bg-[#0D1017] p-[4px]">
+                <div className="flex items-center gap-[6px] rounded-[9px] bg-[var(--cf-well)] p-[4px]">
                   {(
                     [
                       ['all', '全部专家 (18)'],
@@ -1598,8 +1594,8 @@ export const App: React.FC = () => {
                       onClick={() => setExpertCategoryFilter(cat)}
                       className={`cursor-pointer rounded-[6px] px-[10px] py-[4px] text-[12px] font-medium transition-colors ${
                         expertCategoryFilter === cat
-                          ? 'bg-[#1E2636] text-white'
-                          : 'text-[#7A8293] hover:text-[#CBD5E1]'
+                          ? 'bg-[var(--cf-active-pill)] text-[var(--cf-ink)] shadow-sm'
+                          : 'text-[var(--cf-muted)] hover:text-[var(--cf-ink)]'
                       }`}
                     >
                       {label}
@@ -1615,29 +1611,29 @@ export const App: React.FC = () => {
                   return (
                     <div
                       key={expert.id}
-                      className={`flex flex-col justify-between rounded-[12px] border p-[14px] transition-colors ${
+                      className={`flex flex-col justify-between rounded-[11px] border p-[14px] transition-colors ${
                         isPinned
-                          ? 'border-[#0EA5E9]/55 bg-[#132230]'
-                          : 'border-white/[0.06] bg-[#0F1219] hover:border-white/[0.13]'
+                          ? 'border-[var(--cf-accent-border)] bg-[var(--cf-accent-bg)]'
+                          : 'border-[var(--cf-border)] bg-[var(--cf-well)] hover:border-[var(--cf-border-strong)]'
                       }`}
                     >
                       <div>
                         <div className="flex items-center justify-between gap-[8px]">
-                          <span className="text-[14px] font-bold text-white">
+                          <span className="text-[14px] font-bold text-[var(--cf-ink)]">
                             {expert.name}
                           </span>
                           <span
-                            className={`rounded-[5px] px-[6px] py-[1px] text-[10.5px] font-medium ${
+                            className={`rounded-[5px] px-[6px] py-[1px] text-[12px] font-medium ${
                               expert.category === 'style'
-                                ? 'bg-[#A855F7]/15 text-[#D8B4FE]'
-                                : 'bg-[#0EA5E9]/15 text-[#7DD3FC]'
+                                ? 'bg-[var(--cf-teal-bg)] text-[var(--cf-teal-ink)]'
+                                : 'bg-[var(--cf-accent-bg)] text-[var(--cf-accent-ink)]'
                             }`}
                           >
                             {expert.category === 'style' ? '译风专家' : '领域专家'}
                           </span>
                         </div>
 
-                        <p className="m-0 mt-[6px] text-[12px] leading-[17px] text-[#94A3B8]">
+                        <p className="m-0 mt-[6px] text-[12px] leading-[17px] text-[var(--cf-muted)]">
                           {expert.description}
                         </p>
 
@@ -1645,7 +1641,7 @@ export const App: React.FC = () => {
                           {expert.sampleDomains.slice(0, 3).map((dom) => (
                             <span
                               key={dom}
-                              className="rounded-[4px] bg-white/[0.05] px-[5px] py-[1px] font-mono text-[10px] text-[#7A8293]"
+                              className="rounded-[4px] bg-[var(--cf-card)] px-[5px] py-[1px] font-mono text-[12px] text-[var(--cf-faint)]"
                             >
                               {dom}
                             </span>
@@ -1653,13 +1649,13 @@ export const App: React.FC = () => {
                         </div>
 
                         {promptOpen && (
-                          <div className="mt-[8px] rounded-[7px] bg-[#090B10] p-[8px] text-[11px] leading-[16px] text-[#CBD5E1]">
+                          <div className="mt-[8px] rounded-[7px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[8px] text-[12px] leading-[17px] text-[var(--cf-ink-2)]">
                             {expert.systemPrompt}
                           </div>
                         )}
                       </div>
 
-                      <div className="mt-[12px] flex items-center justify-between border-t border-white/[0.05] pt-[9px] text-[11.5px]">
+                      <div className="mt-[12px] flex items-center justify-between border-t border-[var(--cf-border)] pt-[9px] text-[12px]">
                         <button
                           type="button"
                           onClick={() =>
@@ -1667,7 +1663,7 @@ export const App: React.FC = () => {
                               promptOpen ? null : expert.id,
                             )
                           }
-                          className="cursor-pointer text-[#7A8293] hover:text-[#CBD5E1]"
+                          className="cursor-pointer text-[var(--cf-muted)] hover:text-[var(--cf-ink)]"
                         >
                           {promptOpen ? '收起准则' : '查看专家准则'}
                         </button>
@@ -1688,8 +1684,8 @@ export const App: React.FC = () => {
                           }
                           className={`cursor-pointer font-semibold ${
                             isPinned
-                              ? 'text-[#34D399]'
-                              : 'text-[#38BDF8] hover:text-[#7DD3FC]'
+                              ? 'text-[var(--cf-ok-ink)]'
+                              : 'text-[var(--cf-accent-ink)] hover:underline'
                           }`}
                         >
                           {isPinned ? '当前已锁定 (点击恢复智能)' : '设为默认专家'}
@@ -1730,18 +1726,18 @@ export const App: React.FC = () => {
           >
             {/* 左栏 (7 cols)：双语视觉排版实时预览与主题选择 + 网页翻译提示气泡模式 */}
             <div className="col-span-7 flex flex-col gap-[16px]">
-              <section className="flex flex-col gap-[16px] rounded-[16px] border border-white/[0.07] bg-[#14171F] p-[22px]">
+              <section className="flex flex-col gap-[16px] rounded-[14px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[22px]">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="m-0 text-[15.5px] font-bold text-white">
+                  <h2 className="m-0 text-[15.5px] font-bold text-[var(--cf-ink)]">
                     双语视觉排版主题与实时预览
                   </h2>
-                  <p className="m-0 mt-[2px] text-[12px] text-[#8E95A5]">
+                  <p className="m-0 mt-[2px] text-[12px] text-[var(--cf-muted)]">
                     切换时已在翻译中的网页将无刷新即时生效，100% 保护原网页超链接、行内代码与数学公式
                   </p>
                 </div>
 
-                <div className="flex rounded-[8px] bg-[#0D1017] p-[3px]">
+                <div className="flex rounded-[8px] bg-[var(--cf-well)] p-[3px]">
                   <button
                     type="button"
                     onClick={() =>
@@ -1751,8 +1747,8 @@ export const App: React.FC = () => {
                     }
                     className={`cursor-pointer rounded-[6px] px-[10px] py-[4px] text-[12px] font-medium ${
                       settings.display.mode === 'bilingual'
-                        ? 'bg-[#1F2937] text-white'
-                        : 'text-[#7A8293]'
+                        ? 'bg-[var(--cf-active-pill)] text-[var(--cf-ink)] shadow-sm'
+                        : 'text-[var(--cf-muted)]'
                     }`}
                   >
                     双语对照
@@ -1766,8 +1762,8 @@ export const App: React.FC = () => {
                     }
                     className={`cursor-pointer rounded-[6px] px-[10px] py-[4px] text-[12px] font-medium ${
                       settings.display.mode === 'translation-only'
-                        ? 'bg-[#1F2937] text-white'
-                        : 'text-[#7A8293]'
+                        ? 'bg-[var(--cf-active-pill)] text-[var(--cf-ink)] shadow-sm'
+                        : 'text-[var(--cf-muted)]'
                     }`}
                   >
                     仅看译文
@@ -1778,18 +1774,18 @@ export const App: React.FC = () => {
               {/* 实时排版仿真预览卡 */}
               <div
                 data-testid="cf-theme-preview-card"
-                className="rounded-[13px] border border-white/[0.08] bg-[#0D1017] p-[18px]"
+                className="rounded-[12px] border border-[var(--cf-border)] bg-[var(--cf-well)] p-[18px]"
               >
-                <div className="mb-[8px] flex items-center justify-between text-[11px] text-[#64748B]">
+                <div className="mb-[8px] flex items-center justify-between text-[12px] text-[var(--cf-faint)]">
                   <span>NOEMA MAGAZINE · 实时排版预览</span>
                   <span>{`字号缩放 ${settings.display.fontScalePercent}%`}</span>
                 </div>
 
                 {settings.display.mode === 'bilingual' && (
-                  <p className="m-0 mb-[10px] text-[14px] leading-[22px] text-[#CBD5E1]">
+                  <p className="m-0 mb-[10px] text-[14px] leading-[22px] text-[var(--cf-ink)]">
                     Planetary computation does not merely accelerate human{' '}
-                    <em className="text-[#93C5FD]">agency</em>; through APIs like{' '}
-                    <code className="rounded-[4px] bg-white/[0.08] px-[5px] py-[1px] font-mono text-[12.5px] text-[#7DD3FC]">
+                    <em className="text-[var(--cf-accent-ink)]">agency</em>; through APIs like{' '}
+                    <code className="rounded-[4px] bg-[var(--cf-card)] px-[5px] py-[1px] font-mono text-[12.5px] text-[var(--cf-accent-ink)]">
                       useOptimistic()
                     </code>
                     , it reorganizes the epistemological fabric of modern institutions.
@@ -1808,8 +1804,8 @@ export const App: React.FC = () => {
                   className={`cf-preview-${settings.display.theme}`}
                 >
                   行星尺度的计算并非仅仅加速了人类的
-                  <em className="text-[#5EEAD4]">能动性</em>；借助诸如{' '}
-                  <code className="rounded-[4px] bg-white/[0.08] px-[5px] py-[1px] font-mono text-[12.5px] text-[#7DD3FC]">
+                  <em className="text-[var(--cf-teal-ink)]">能动性</em>；借助诸如{' '}
+                  <code className="rounded-[4px] bg-[var(--cf-card)] px-[5px] py-[1px] font-mono text-[12.5px] text-[var(--cf-accent-ink)]">
                     useOptimistic()
                   </code>{' '}
                   之类的现代接口原语，它正在重构当代制度文明的认识论肌理。
@@ -1833,19 +1829,19 @@ export const App: React.FC = () => {
                       }
                       className={`cursor-pointer rounded-[11px] border p-[13px] text-left transition-all ${
                         selected
-                          ? 'border-[#0EA5E9]/55 bg-[#132230]'
-                          : 'border-white/[0.06] bg-[#0F1219] hover:border-white/[0.14]'
+                          ? 'border-[var(--cf-accent-border)] bg-[var(--cf-accent-bg)]'
+                          : 'border-[var(--cf-border)] bg-[var(--cf-well)] hover:border-[var(--cf-border-strong)]'
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-[13.5px] font-semibold text-white">
+                        <span className="text-[13.5px] font-semibold text-[var(--cf-ink)]">
                           {preset.label}
                         </span>
                         {selected && (
-                          <CheckCircle2 className="h-[15px] w-[15px] text-[#38BDF8]" />
+                          <CheckCircle2 className="h-[15px] w-[15px] text-[var(--cf-accent-ink)]" />
                         )}
                       </div>
-                      <p className="m-0 mt-[4px] text-[11.5px] leading-[16px] text-[#8E95A5]">
+                      <p className="m-0 mt-[4px] text-[12px] leading-[17px] text-[var(--cf-muted)]">
                         {preset.description}
                       </p>
                     </button>
@@ -1854,11 +1850,11 @@ export const App: React.FC = () => {
               </div>
 
               {/* 字号缩放 + 并发调度参数 */}
-              <div className="grid grid-cols-3 gap-[12px] rounded-[12px] border border-white/[0.06] bg-[#0F1219] p-[14px]">
+              <div className="grid grid-cols-3 gap-[12px] rounded-[11px] border border-[var(--cf-border)] bg-[var(--cf-well)] p-[14px]">
                 <label className="block">
-                  <div className="mb-[4px] flex justify-between text-[12px] text-[#94A3B8]">
+                  <div className="mb-[4px] flex justify-between text-[12px] text-[var(--cf-muted)]">
                     <span>译文字号比例</span>
-                    <span className="font-mono text-[#38BDF8]">
+                    <span className="font-mono font-semibold text-[var(--cf-accent-ink)]">
                       {`${settings.display.fontScalePercent}%`}
                     </span>
                   </div>
@@ -1873,14 +1869,14 @@ export const App: React.FC = () => {
                         display: { fontScalePercent: Number(e.target.value) },
                       })
                     }
-                    className="w-full accent-[#0EA5E9]"
+                    className="w-full accent-[#0284C7]"
                   />
                 </label>
 
                 <label className="block">
-                  <div className="mb-[4px] flex justify-between text-[12px] text-[#94A3B8]">
+                  <div className="mb-[4px] flex justify-between text-[12px] text-[var(--cf-muted)]">
                     <span>并发请求路数</span>
-                    <span className="font-mono text-[#38BDF8]">
+                    <span className="font-mono font-semibold text-[var(--cf-accent-ink)]">
                       {settings.translation.concurrency}
                     </span>
                   </div>
@@ -1895,14 +1891,14 @@ export const App: React.FC = () => {
                         translation: { concurrency: Number(e.target.value) },
                       })
                     }
-                    className="w-full accent-[#0EA5E9]"
+                    className="w-full accent-[#0284C7]"
                   />
                 </label>
 
                 <label className="block">
-                  <div className="mb-[4px] flex justify-between text-[12px] text-[#94A3B8]">
+                  <div className="mb-[4px] flex justify-between text-[12px] text-[var(--cf-muted)]">
                     <span>单批段落聚合数</span>
-                    <span className="font-mono text-[#38BDF8]">
+                    <span className="font-mono font-semibold text-[var(--cf-accent-ink)]">
                       {settings.translation.batchSize}
                     </span>
                   </div>
@@ -1917,7 +1913,7 @@ export const App: React.FC = () => {
                         translation: { batchSize: Number(e.target.value) },
                       })
                     }
-                    className="w-full accent-[#0EA5E9]"
+                    className="w-full accent-[#0284C7]"
                   />
                 </label>
               </div>
@@ -1926,16 +1922,16 @@ export const App: React.FC = () => {
               {/* 网页翻译提示气泡模式 (Status Toast HUD Mode) */}
               <section
                 data-testid="cf-options-toast-mode-card"
-                className="flex flex-col gap-[12px] rounded-[16px] border border-white/[0.07] bg-[#14171F] p-[20px]"
+                className="flex flex-col gap-[12px] rounded-[14px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[20px]"
               >
                 <div className="flex items-center gap-[8px]">
-                  <Bell className="h-[16px] w-[16px] text-[#38BDF8]" />
+                  <Bell className="h-[16px] w-[16px] text-[var(--cf-accent-ink)]" />
                   <div>
-                    <h3 className="m-0 text-[14.5px] font-bold text-white">
+                    <h3 className="m-0 text-[14.5px] font-bold text-[var(--cf-ink)]">
                       网页翻译提示气泡模式
                     </h3>
-                    <p className="m-0 mt-[2px] text-[12px] text-[#8E95A5]">
-                      控制全文精翻启动与完成时页面右上角轻量状态气泡的展示行为，彻底杜绝遮挡阅读视线
+                    <p className="m-0 mt-[2px] text-[12px] text-[var(--cf-muted)]">
+                      控制全文精翻启动与完成时页面右下角轻量状态气泡的展示行为，避免遮挡阅读视线
                     </p>
                   </div>
                 </div>
@@ -1951,7 +1947,7 @@ export const App: React.FC = () => {
                       {
                         id: 'minimal' as StatusToastMode,
                         title: '极简静默模式（不弹状态气泡，仅悬浮球微标）',
-                        desc: '全程零弹窗打扰，仅通过右侧悬浮球呼吸灯环反馈实时翻译状态',
+                        desc: '全程零弹窗打扰，仅通过右侧悬浮球状态变化反馈实时翻译进度',
                       },
                     ] as const
                   ).map((opt) => {
@@ -1973,19 +1969,19 @@ export const App: React.FC = () => {
                         }
                         className={`cursor-pointer rounded-[11px] border p-[13px] text-left transition-all ${
                           selected
-                            ? 'border-[#0EA5E9]/55 bg-[#132230]'
-                            : 'border-white/[0.06] bg-[#0F1219] hover:border-white/[0.14]'
+                            ? 'border-[var(--cf-accent-border)] bg-[var(--cf-accent-bg)]'
+                            : 'border-[var(--cf-border)] bg-[var(--cf-well)] hover:border-[var(--cf-border-strong)]'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-[8px]">
-                          <span className="text-[12.5px] leading-[18px] font-semibold text-white">
+                          <span className="text-[12.5px] leading-[18px] font-semibold text-[var(--cf-ink)]">
                             {opt.title}
                           </span>
                           {selected && (
-                            <CheckCircle2 className="mt-[2px] h-[15px] w-[15px] shrink-0 text-[#38BDF8]" />
+                            <CheckCircle2 className="mt-[2px] h-[15px] w-[15px] shrink-0 text-[var(--cf-accent-ink)]" />
                           )}
                         </div>
-                        <p className="m-0 mt-[5px] text-[11.5px] leading-[16px] text-[#8E95A5]">
+                        <p className="m-0 mt-[5px] text-[12px] leading-[17px] text-[var(--cf-muted)]">
                           {opt.desc}
                         </p>
                       </button>
@@ -2000,31 +1996,31 @@ export const App: React.FC = () => {
               {/* 点词权威词典与生词本设置 */}
               <section
                 data-testid="cf-options-dictionary-card"
-                className="flex flex-col gap-[11px] rounded-[16px] border border-[#0EA5E9]/25 bg-[#14171F] p-[18px]"
+                className="flex flex-col gap-[11px] rounded-[14px] border border-[var(--cf-accent-border)] bg-[var(--cf-card)] p-[18px]"
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-[8px]">
-                    <BookOpen className="h-[16px] w-[16px] text-[#38BDF8]" />
-                    <h3 className="m-0 text-[14.5px] font-bold text-white">
+                    <BookOpen className="h-[16px] w-[16px] text-[var(--cf-accent-ink)]" />
+                    <h3 className="m-0 text-[14.5px] font-bold text-[var(--cf-ink)]">
                       点词权威词典与生词本设置
                     </h3>
                   </div>
                   <button
                     type="button"
                     onClick={() => switchTab('wordbook')}
-                    className="cursor-pointer text-[11.5px] font-semibold text-[#38BDF8] hover:text-[#7DD3FC]"
+                    className="cursor-pointer text-[12px] font-semibold text-[var(--cf-accent-ink)] hover:underline"
                   >
                     {`打开单词本 (${wordbookStats.totalCount}) →`}
                   </button>
                 </div>
 
-                <div className="flex items-center justify-between rounded-[10px] bg-[#0F1219] px-[12px] py-[9px]">
+                <div className="flex items-center justify-between rounded-[10px] bg-[var(--cf-well)] px-[12px] py-[9px]">
                   <div>
-                    <div className="text-[13px] font-medium text-white">
+                    <div className="text-[13px] font-medium text-[var(--cf-ink)]">
                       启用网页点词查词
                     </div>
-                    <div className="text-[11.5px] text-[#7A8293]">
-                      在任意网页正文点击外文单词，秒出柯林斯权威双解与真人发音
+                    <div className="text-[12px] text-[var(--cf-muted)]">
+                      在任意网页正文点击外文单词，快速调出柯林斯权威双解与真人发音
                     </div>
                   </div>
                   <Switch
@@ -2048,11 +2044,11 @@ export const App: React.FC = () => {
                   />
                 </div>
 
-                <div className="flex items-center justify-between gap-[10px] rounded-[10px] bg-[#0F1219] px-[12px] py-[9px]">
-                  <span className="text-[13px] font-medium text-white">
+                <div className="flex items-center justify-between gap-[10px] rounded-[10px] bg-[var(--cf-well)] px-[12px] py-[9px]">
+                  <span className="text-[13px] font-medium text-[var(--cf-ink)]">
                     点词触发方式
                   </span>
-                  <div className="relative flex h-[32px] items-center rounded-[8px] border border-white/[0.1] bg-[#141822] px-[10px]">
+                  <div className="relative flex h-[32px] items-center rounded-[8px] border border-[var(--cf-border-strong)] bg-[var(--cf-card)] px-[10px]">
                     <select
                       data-testid="cf-options-dict-trigger"
                       aria-label="点词触发方式"
@@ -2073,7 +2069,7 @@ export const App: React.FC = () => {
                           '已更新点词触发方式',
                         );
                       }}
-                      className="cf-native-select h-full cursor-pointer pr-[16px] text-[12.5px] font-semibold text-[#7DD3FC] focus:outline-none"
+                      className="cf-native-select h-full cursor-pointer pr-[16px] text-[12.5px] font-semibold text-[var(--cf-accent-ink)] focus:outline-none"
                     >
                       <option value="click">单击正文单词直出</option>
                       <option value="dblclick">双击单词弹出</option>
@@ -2084,12 +2080,12 @@ export const App: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between rounded-[10px] bg-[#0F1219] px-[12px] py-[9px]">
+                <div className="flex items-center justify-between rounded-[10px] bg-[var(--cf-well)] px-[12px] py-[9px]">
                   <div>
-                    <div className="text-[13px] font-medium text-white">
+                    <div className="text-[13px] font-medium text-[var(--cf-ink)]">
                       查词自动记入单词本
                     </div>
-                    <div className="text-[11.5px] text-[#7A8293]">
+                    <div className="text-[12px] text-[var(--cf-muted)]">
                       查词时自动保存词条、累计重查次数并记录网页真实原句出处
                     </div>
                   </div>
@@ -2105,12 +2101,12 @@ export const App: React.FC = () => {
                   />
                 </div>
 
-                <div className="flex items-center justify-between rounded-[10px] bg-[#0F1219] px-[12px] py-[9px]">
+                <div className="flex items-center justify-between rounded-[10px] bg-[var(--cf-well)] px-[12px] py-[9px]">
                   <div>
-                    <div className="text-[13px] font-medium text-white">
+                    <div className="text-[13px] font-medium text-[var(--cf-ink)]">
                       AI 结合当前原句精准定意
                     </div>
-                    <div className="text-[11.5px] text-[#7A8293]">
+                    <div className="text-[12px] text-[var(--cf-muted)]">
                       针对一词多义，结合所在句子语境异步给出最贴切义项解读
                     </div>
                   </div>
@@ -2126,11 +2122,11 @@ export const App: React.FC = () => {
                   />
                 </div>
 
-                <div className="flex items-center justify-between gap-[10px] rounded-[10px] bg-[#0F1219] px-[12px] py-[9px]">
-                  <span className="text-[13px] font-medium text-white">
+                <div className="flex items-center justify-between gap-[10px] rounded-[10px] bg-[var(--cf-well)] px-[12px] py-[9px]">
+                  <span className="text-[13px] font-medium text-[var(--cf-ink)]">
                     默认朗读口音
                   </span>
-                  <div className="inline-flex h-[30px] items-center gap-[4px] rounded-[8px] bg-[#141822] p-[3px]">
+                  <div className="inline-flex h-[30px] items-center gap-[4px] rounded-[8px] bg-[var(--cf-card)] p-[3px]">
                     <button
                       type="button"
                       data-testid="cf-options-dict-accent-us"
@@ -2140,10 +2136,10 @@ export const App: React.FC = () => {
                           '已切换为美式发音 US',
                         )
                       }
-                      className={`h-[24px] cursor-pointer rounded-[6px] px-[9px] text-[11.5px] font-semibold transition-colors ${
+                      className={`h-[24px] cursor-pointer rounded-[6px] px-[9px] text-[12px] font-semibold transition-colors ${
                         settings.dictionary.pronunciationAccent === 'us'
-                          ? 'bg-[#0EA5E9]/22 text-[#7DD3FC]'
-                          : 'text-[#8E95A5] hover:text-white'
+                          ? 'bg-[var(--cf-accent-bg)] text-[var(--cf-accent-ink)]'
+                          : 'text-[var(--cf-muted)] hover:text-[var(--cf-ink)]'
                       }`}
                     >
                       美式发音 US
@@ -2157,10 +2153,10 @@ export const App: React.FC = () => {
                           '已切换为英式发音 UK',
                         )
                       }
-                      className={`h-[24px] cursor-pointer rounded-[6px] px-[9px] text-[11.5px] font-semibold transition-colors ${
+                      className={`h-[24px] cursor-pointer rounded-[6px] px-[9px] text-[12px] font-semibold transition-colors ${
                         settings.dictionary.pronunciationAccent === 'uk'
-                          ? 'bg-[#0EA5E9]/22 text-[#7DD3FC]'
-                          : 'text-[#8E95A5] hover:text-white'
+                          ? 'bg-[var(--cf-accent-bg)] text-[var(--cf-accent-ink)]'
+                          : 'text-[var(--cf-muted)] hover:text-[var(--cf-ink)]'
                       }`}
                     >
                       英式发音 UK
@@ -2168,12 +2164,12 @@ export const App: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between rounded-[10px] bg-[#0F1219] px-[12px] py-[9px]">
+                <div className="flex items-center justify-between rounded-[10px] bg-[var(--cf-well)] px-[12px] py-[9px]">
                   <div>
-                    <div className="text-[13px] font-medium text-white">
+                    <div className="text-[13px] font-medium text-[var(--cf-ink)]">
                       点击查词时自动朗读发音
                     </div>
-                    <div className="text-[11.5px] text-[#7A8293]">
+                    <div className="text-[12px] text-[var(--cf-muted)]">
                       弹出词典浮卡时自动按默认口音播放真人单词朗读
                     </div>
                   </div>
@@ -2189,12 +2185,12 @@ export const App: React.FC = () => {
                   />
                 </div>
 
-                <div className="flex items-center justify-between rounded-[10px] bg-[#0F1219] px-[12px] py-[9px]">
+                <div className="flex items-center justify-between rounded-[10px] bg-[var(--cf-well)] px-[12px] py-[9px]">
                   <div>
-                    <div className="text-[13px] font-medium text-white">
+                    <div className="text-[13px] font-medium text-[var(--cf-ink)]">
                       查词后在单词原位标注词义留痕
                     </div>
-                    <div className="text-[11.5px] text-[#7A8293]">
+                    <div className="text-[12px] text-[var(--cf-muted)]">
                       查词后在原网页单词旁保留精炼词义微注，点击微注可随时重开词典卡
                     </div>
                   </div>
@@ -2211,11 +2207,11 @@ export const App: React.FC = () => {
                   />
                 </div>
 
-                <div className="flex flex-col gap-[6px] rounded-[10px] bg-[#0F1219] px-[12px] py-[9px]">
-                  <span className="text-[13px] font-medium text-white">
+                <div className="flex flex-col gap-[6px] rounded-[10px] bg-[var(--cf-well)] px-[12px] py-[9px]">
+                  <span className="text-[13px] font-medium text-[var(--cf-ink)]">
                     留痕标注视觉样式
                   </span>
-                  <div className="relative flex h-[34px] items-center rounded-[8px] border border-white/[0.1] bg-[#141822] px-[10px]">
+                  <div className="relative flex h-[34px] items-center rounded-[8px] border border-[var(--cf-border-strong)] bg-[var(--cf-card)] px-[10px]">
                     <select
                       data-testid="cf-options-dict-tracestyle"
                       aria-label="留痕标注视觉样式"
@@ -2229,7 +2225,7 @@ export const App: React.FC = () => {
                             : '已切换为行内微标胶囊样式',
                         );
                       }}
-                      className="cf-native-select h-full w-full cursor-pointer pr-[18px] text-[12px] font-semibold text-[#7DD3FC] focus:outline-none"
+                      className="cf-native-select h-full w-full cursor-pointer pr-[18px] text-[12px] font-semibold text-[var(--cf-accent-ink)] focus:outline-none"
                     >
                       <option value="inline-pill">
                         行内微标胶囊 (推荐，零行高跳动)
@@ -2242,12 +2238,12 @@ export const App: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between rounded-[10px] bg-[#0F1219] px-[12px] py-[9px]">
+                <div className="flex items-center justify-between rounded-[10px] bg-[var(--cf-well)] px-[12px] py-[9px]">
                   <div>
-                    <div className="text-[13px] font-medium text-white">
+                    <div className="text-[13px] font-medium text-[var(--cf-ink)]">
                       打开网页时自动标出单词本中的学习中生词
                     </div>
-                    <div className="text-[11.5px] text-[#7A8293]">
+                    <div className="text-[12px] text-[var(--cf-muted)]">
                       打开外文页面时自动为每段前 1~2 个「学习中」已存生词附着词义微注
                     </div>
                   </div>
@@ -2268,17 +2264,17 @@ export const App: React.FC = () => {
               </section>
 
               {/* 页面浮标与划词翻译开关 */}
-              <section className="flex flex-col gap-[12px] rounded-[16px] border border-white/[0.07] bg-[#14171F] p-[18px]">
-                <h3 className="m-0 text-[14.5px] font-bold text-white">
+              <section className="flex flex-col gap-[12px] rounded-[14px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[18px]">
+                <h3 className="m-0 text-[14.5px] font-bold text-[var(--cf-ink)]">
                   页面交互增强与默认语言
                 </h3>
 
-                <div className="flex items-center justify-between rounded-[10px] bg-[#0F1219] px-[12px] py-[10px]">
+                <div className="flex items-center justify-between rounded-[10px] bg-[var(--cf-well)] px-[12px] py-[10px]">
                   <div>
-                    <div className="text-[13px] font-medium text-white">
+                    <div className="text-[13px] font-medium text-[var(--cf-ink)]">
                       右侧可拖拽快捷悬浮球 (译)
                     </div>
-                    <div className="text-[11.5px] text-[#7A8293]">
+                    <div className="text-[12px] text-[var(--cf-muted)]">
                       轻点屏幕右缘「译」字浮标即可一键精翻或还原网页
                     </div>
                   </div>
@@ -2292,12 +2288,12 @@ export const App: React.FC = () => {
                   />
                 </div>
 
-                <div className="flex items-center justify-between rounded-[10px] bg-[#0F1219] px-[12px] py-[10px]">
+                <div className="flex items-center justify-between rounded-[10px] bg-[var(--cf-well)] px-[12px] py-[10px]">
                   <div>
-                    <div className="text-[13px] font-medium text-white">
+                    <div className="text-[13px] font-medium text-[var(--cf-ink)]">
                       鼠标划词上下文 AI 精翻浮窗
                     </div>
-                    <div className="text-[11.5px] text-[#7A8293]">
+                    <div className="text-[12px] text-[var(--cf-muted)]">
                       选中外文句子时浮现微标，结合整篇文章语境精准解读选区
                     </div>
                   </div>
@@ -2312,8 +2308,8 @@ export const App: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-2 gap-[8px]">
-                  <div className="rounded-[10px] bg-[#0F1219] px-[11px] py-[8px]">
-                    <span className="block text-[11px] text-[#7A8293]">
+                  <div className="rounded-[10px] bg-[var(--cf-well)] px-[11px] py-[8px]">
+                    <span className="block text-[12px] text-[var(--cf-muted)]">
                       默认源语言
                     </span>
                     <select
@@ -2323,7 +2319,7 @@ export const App: React.FC = () => {
                           translation: { sourceLang: e.target.value },
                         })
                       }
-                      className="cf-native-select mt-[2px] w-full cursor-pointer text-[12.5px] font-semibold text-white focus:outline-none"
+                      className="cf-native-select mt-[2px] w-full cursor-pointer text-[12.5px] font-semibold text-[var(--cf-ink)] focus:outline-none"
                     >
                       {SOURCE_LANGUAGES.map((l) => (
                         <option key={l.code} value={l.code}>
@@ -2332,8 +2328,8 @@ export const App: React.FC = () => {
                       ))}
                     </select>
                   </div>
-                  <div className="rounded-[10px] bg-[#0F1219] px-[11px] py-[8px]">
-                    <span className="block text-[11px] text-[#7A8293]">
+                  <div className="rounded-[10px] bg-[var(--cf-well)] px-[11px] py-[8px]">
+                    <span className="block text-[12px] text-[var(--cf-muted)]">
                       默认目标语言
                     </span>
                     <select
@@ -2343,7 +2339,7 @@ export const App: React.FC = () => {
                           translation: { targetLang: e.target.value },
                         })
                       }
-                      className="cf-native-select mt-[2px] w-full cursor-pointer text-[12.5px] font-semibold text-white focus:outline-none"
+                      className="cf-native-select mt-[2px] w-full cursor-pointer text-[12.5px] font-semibold text-[var(--cf-ink)] focus:outline-none"
                     >
                       {TARGET_LANGUAGES.map((l) => (
                         <option key={l.code} value={l.code}>
@@ -2356,17 +2352,17 @@ export const App: React.FC = () => {
               </section>
 
               {/* 自动精翻域名白名单 & 排除黑名单 */}
-              <section className="flex flex-col gap-[12px] rounded-[16px] border border-white/[0.07] bg-[#14171F] p-[18px]">
+              <section className="flex flex-col gap-[12px] rounded-[14px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[18px]">
                 <div className="flex items-center gap-[7px]">
-                  <Globe className="h-[15px] w-[15px] text-[#38BDF8]" />
-                  <h3 className="m-0 text-[14.5px] font-bold text-white">
+                  <Globe className="h-[15px] w-[15px] text-[var(--cf-accent-ink)]" />
+                  <h3 className="m-0 text-[14.5px] font-bold text-[var(--cf-ink)]">
                     网站自动精翻白名单与排除规则
                   </h3>
                 </div>
 
                 {/* 白名单 */}
                 <div>
-                  <label className="mb-[5px] block text-[12px] font-medium text-[#CBD5E1]">
+                  <label className="mb-[5px] block text-[12px] font-medium text-[var(--cf-ink-2)]">
                     打开网页时自动启动 AI 精翻 ({settings.translation.autoTranslateDomains.length})
                   </label>
                   <div className="flex gap-[6px]">
@@ -2379,13 +2375,13 @@ export const App: React.FC = () => {
                         if (e.key === 'Enter') void handleAddWhitelistDomain();
                       }}
                       placeholder="输入域名，如 noemamag.com"
-                      className="h-[32px] flex-1 rounded-[8px] border border-white/[0.1] bg-[#0D1017] px-[10px] text-[12px] text-white placeholder-[#5A6475] focus:border-[#38BDF8] focus:outline-none"
+                      className="h-[32px] flex-1 rounded-[8px] border border-[var(--cf-border-strong)] bg-[var(--cf-well)] px-[10px] text-[12px] text-[var(--cf-ink)] placeholder-[var(--cf-faint)] focus:border-[#0284C7] focus:outline-none"
                     />
                     <button
                       type="button"
                       data-testid="cf-auto-domain-add"
                       onClick={() => void handleAddWhitelistDomain()}
-                      className="cursor-pointer rounded-[8px] bg-[#0EA5E9]/20 px-[11px] text-[12px] font-semibold text-[#7DD3FC] hover:bg-[#0EA5E9]/30"
+                      className="cursor-pointer rounded-[8px] bg-[var(--cf-accent-bg)] px-[11px] text-[12px] font-semibold text-[var(--cf-accent-ink)] hover:opacity-90"
                     >
                       添加
                     </button>
@@ -2395,14 +2391,14 @@ export const App: React.FC = () => {
                       {settings.translation.autoTranslateDomains.map((dom) => (
                         <span
                           key={dom}
-                          className="inline-flex items-center gap-[5px] rounded-[6px] border border-[#14B8A6]/30 bg-[#14B8A6]/12 px-[8px] py-[2px] font-mono text-[11px] text-[#5EEAD4]"
+                          className="inline-flex items-center gap-[5px] rounded-[6px] border border-[var(--cf-teal-border)] bg-[var(--cf-teal-bg)] px-[8px] py-[2px] font-mono text-[12px] text-[var(--cf-teal-ink)]"
                         >
                           {dom}
                           <button
                             type="button"
                             aria-label={`移除白名单域名 ${dom}`}
                             onClick={() => void handleRemoveWhitelistDomain(dom)}
-                            className="cursor-pointer text-[#5EEAD4] hover:text-white"
+                            className="cursor-pointer hover:opacity-75"
                           >
                             ×
                           </button>
@@ -2414,7 +2410,7 @@ export const App: React.FC = () => {
 
                 {/* 黑名单 */}
                 <div>
-                  <label className="mb-[5px] block text-[12px] font-medium text-[#CBD5E1]">
+                  <label className="mb-[5px] block text-[12px] font-medium text-[var(--cf-ink-2)]">
                     永不自动翻译且隐藏悬浮球 ({settings.translation.excludedDomains.length})
                   </label>
                   <div className="flex gap-[6px]">
@@ -2427,13 +2423,13 @@ export const App: React.FC = () => {
                         if (e.key === 'Enter') void handleAddBlacklistDomain();
                       }}
                       placeholder="输入排除域名，如 localhost"
-                      className="h-[32px] flex-1 rounded-[8px] border border-white/[0.1] bg-[#0D1017] px-[10px] text-[12px] text-white placeholder-[#5A6475] focus:border-[#38BDF8] focus:outline-none"
+                      className="h-[32px] flex-1 rounded-[8px] border border-[var(--cf-border-strong)] bg-[var(--cf-well)] px-[10px] text-[12px] text-[var(--cf-ink)] placeholder-[var(--cf-faint)] focus:border-[#0284C7] focus:outline-none"
                     />
                     <button
                       type="button"
                       data-testid="cf-excluded-domain-add"
                       onClick={() => void handleAddBlacklistDomain()}
-                      className="cursor-pointer rounded-[8px] bg-white/[0.08] px-[11px] text-[12px] font-semibold text-[#CBD5E1] hover:bg-white/[0.14]"
+                      className="cursor-pointer rounded-[8px] bg-[var(--cf-well)] px-[11px] text-[12px] font-semibold text-[var(--cf-ink-2)] hover:bg-[var(--cf-well-hover)]"
                     >
                       排除
                     </button>
@@ -2443,14 +2439,14 @@ export const App: React.FC = () => {
                       {settings.translation.excludedDomains.map((dom) => (
                         <span
                           key={dom}
-                          className="inline-flex items-center gap-[5px] rounded-[6px] bg-white/[0.06] px-[8px] py-[2px] font-mono text-[11px] text-[#94A3B8]"
+                          className="inline-flex items-center gap-[5px] rounded-[6px] bg-[var(--cf-well)] px-[8px] py-[2px] font-mono text-[12px] text-[var(--cf-muted)]"
                         >
                           {dom}
                           <button
                             type="button"
                             aria-label={`移除黑名单域名 ${dom}`}
                             onClick={() => void handleRemoveBlacklistDomain(dom)}
-                            className="cursor-pointer text-[#94A3B8] hover:text-white"
+                            className="cursor-pointer hover:text-[var(--cf-ink)]"
                           >
                             ×
                           </button>
@@ -2462,20 +2458,20 @@ export const App: React.FC = () => {
               </section>
 
               {/* 快捷键指南 */}
-              <section className="rounded-[16px] border border-white/[0.07] bg-[#14171F] p-[16px]">
+              <section className="rounded-[14px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[16px]">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-[8px]">
-                    <Keyboard className="h-[16px] w-[16px] text-[#38BDF8]" />
-                    <span className="text-[13.5px] font-semibold text-white">
+                    <Keyboard className="h-[16px] w-[16px] text-[var(--cf-accent-ink)]" />
+                    <span className="text-[13.5px] font-semibold text-[var(--cf-ink)]">
                       全局双语精翻 / 原文还原快捷键
                     </span>
                   </div>
-                  <kbd className="rounded-[6px] border border-white/[0.15] bg-[#0D1017] px-[9px] py-[3px] font-mono text-[12px] font-bold text-[#7DD3FC]">
+                  <kbd className="rounded-[6px] border border-[var(--cf-border-strong)] bg-[var(--cf-well)] px-[9px] py-[3px] font-mono text-[12px] font-bold text-[var(--cf-accent-ink)]">
                     Alt + A
                   </kbd>
                 </div>
-                <p className="m-0 mt-[6px] text-[11.5px] leading-[17px] text-[#7A8293]">
-                  在任意文章页按下 Alt+A 即可秒级开启双语精翻，再次按下无损恢复原始 DOM 结构；也可前往浏览器扩展快捷键管理页自定义组合键。
+                <p className="m-0 mt-[6px] text-[12px] leading-[18px] text-[var(--cf-muted)]">
+                  在任意文章页按下 Alt+A 即可快速开启双语精翻，再次按下无损恢复原始 DOM 结构；也可前往浏览器扩展快捷键管理页自定义组合键。
                 </p>
               </section>
             </div>
@@ -2483,7 +2479,7 @@ export const App: React.FC = () => {
         )}
 
         {/* ====================================================
-         * TAB 4: 缓存与用量 (Prompt Cache 命中率、成本看板与本地缓存)
+         * TAB 5: 缓存与用量 (Prompt Cache 命中率、成本看板与本地缓存)
          * ==================================================== */}
         {activeTab === 'telemetry' && (
           <div
@@ -2492,56 +2488,56 @@ export const App: React.FC = () => {
           >
             {/* 4 大核心遥测指标卡片 */}
             <div className="grid grid-cols-4 gap-[14px]">
-              <div className="rounded-[15px] border border-white/[0.07] bg-[#14171F] p-[18px]">
-                <div className="text-[12px] text-[#8E95A5]">
+              <div className="rounded-[14px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[18px]">
+                <div className="text-[12px] text-[var(--cf-muted)]">
                   Prompt 前缀缓存命中率
                 </div>
                 <div
                   data-testid="cf-prompt-cache-rate"
-                  className="mt-[6px] text-[26px] font-bold text-[#38BDF8]"
+                  className="mt-[6px] text-[26px] font-bold text-[var(--cf-accent-ink)]"
                 >
                   {`${promptCacheHitRate}%`}
                 </div>
-                <div className="mt-[4px] text-[11.5px] text-[#64748B]">
+                <div className="mt-[4px] text-[12px] text-[var(--cf-faint)]">
                   {`累计命中 ${formatCompactNumber(telemetry.totalCachedTokens)} Tokens`}
                 </div>
               </div>
 
-              <div className="rounded-[15px] border border-white/[0.07] bg-[#14171F] p-[18px]">
-                <div className="text-[12px] text-[#8E95A5]">
+              <div className="rounded-[14px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[18px]">
+                <div className="text-[12px] text-[var(--cf-muted)]">
                   预估累计 API 费用
                 </div>
                 <div
                   data-testid="cf-estimated-cost"
-                  className="mt-[6px] text-[26px] font-bold text-[#34D399]"
+                  className="mt-[6px] text-[26px] font-bold text-[var(--cf-ok-ink)]"
                 >
                   {`$${telemetry.estimatedCostUsd.toFixed(4)}`}
                 </div>
-                <div className="mt-[4px] text-[11.5px] text-[#64748B]">
+                <div className="mt-[4px] text-[12px] text-[var(--cf-faint)]">
                   {`共发起 ${telemetry.totalRequests} 次大模型请求`}
                 </div>
               </div>
 
-              <div className="rounded-[15px] border border-white/[0.07] bg-[#14171F] p-[18px]">
-                <div className="text-[12px] text-[#8E95A5]">
+              <div className="rounded-[14px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[18px]">
+                <div className="text-[12px] text-[var(--cf-muted)]">
                   输入 / 输出 Token 总计
                 </div>
-                <div className="mt-[6px] text-[22px] font-bold text-white">
+                <div className="mt-[6px] text-[22px] font-bold text-[var(--cf-ink)]">
                   {`${formatCompactNumber(telemetry.totalInputTokens)} / ${formatCompactNumber(telemetry.totalOutputTokens)}`}
                 </div>
-                <div className="mt-[4px] text-[11.5px] text-[#64748B]">
+                <div className="mt-[4px] text-[12px] text-[var(--cf-faint)]">
                   静态专家前缀对齐自动省流
                 </div>
               </div>
 
-              <div className="rounded-[15px] border border-white/[0.07] bg-[#14171F] p-[18px]">
-                <div className="text-[12px] text-[#8E95A5]">
-                  已精翻网页与本地秒开命中
+              <div className="rounded-[14px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[18px]">
+                <div className="text-[12px] text-[var(--cf-muted)]">
+                  已精翻网页与本地瞬时命中
                 </div>
-                <div className="mt-[6px] text-[22px] font-bold text-[#5EEAD4]">
+                <div className="mt-[6px] text-[22px] font-bold text-[var(--cf-teal-ink)]">
                   {`${telemetry.pagesTranslated} 页 · ${telemetry.paragraphsTranslated} 段`}
                 </div>
-                <div className="mt-[4px] text-[11.5px] text-[#64748B]">
+                <div className="mt-[4px] text-[12px] text-[var(--cf-faint)]">
                   {`本地段落缓存直接命中 ${Math.max(telemetry.cacheHits, cacheStats.hitCount)} 次`}
                 </div>
               </div>
@@ -2549,12 +2545,12 @@ export const App: React.FC = () => {
 
             <div className="grid grid-cols-12 gap-[20px]">
               {/* 持久化 IndexedDB 段落缓存管理 (5 cols) */}
-              <section className="col-span-5 flex flex-col justify-between rounded-[16px] border border-white/[0.07] bg-[#14171F] p-[20px]">
+              <section className="col-span-5 flex flex-col justify-between rounded-[14px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[20px]">
                 <div>
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-[8px]">
-                      <Database className="h-[17px] w-[17px] text-[#2DD4BF]" />
-                      <h3 className="m-0 text-[15px] font-bold text-white">
+                      <Database className="h-[17px] w-[17px] text-[var(--cf-teal-ink)]" />
+                      <h3 className="m-0 text-[15px] font-bold text-[var(--cf-ink)]">
                         持久化段落翻译缓存 (IndexedDB)
                       </h3>
                     </div>
@@ -2570,32 +2566,32 @@ export const App: React.FC = () => {
                       ariaLabel="启用本地持久化段落缓存"
                     />
                   </div>
-                  <p className="m-0 mt-[6px] text-[12px] leading-[18px] text-[#8E95A5]">
-                    重新打开或刷新已精翻过的长文时，在 30ms 内以 $0 API 成本瞬时重绘全部双语段落与内联样式。
+                  <p className="m-0 mt-[6px] text-[12px] leading-[18px] text-[var(--cf-muted)]">
+                    重新打开或刷新已精翻过的长文时，在 30ms 内以 $0 API 成本直接重绘全部双语段落与内联样式。
                   </p>
 
                   <div className="mt-[16px] grid grid-cols-2 gap-[10px]">
-                    <div className="rounded-[10px] bg-[#0E1117] p-[12px]">
-                      <div className="text-[11px] text-[#7A8293]">已缓存段落数</div>
+                    <div className="rounded-[10px] bg-[var(--cf-well)] p-[12px]">
+                      <div className="text-[12px] text-[var(--cf-muted)]">已缓存段落数</div>
                       <div
                         data-testid="cf-cache-entry-count"
-                        className="mt-[3px] text-[18px] font-bold text-white"
+                        className="mt-[3px] text-[18px] font-bold text-[var(--cf-ink)]"
                       >
                         {`${cacheStats.entryCount} / ${settings.cache.maxEntries}`}
                       </div>
                     </div>
-                    <div className="rounded-[10px] bg-[#0E1117] p-[12px]">
-                      <div className="text-[11px] text-[#7A8293]">
+                    <div className="rounded-[10px] bg-[var(--cf-well)] p-[12px]">
+                      <div className="text-[12px] text-[var(--cf-muted)]">
                         占用空间 · 语境摘要
                       </div>
-                      <div className="mt-[3px] text-[18px] font-bold text-[#7DD3FC]">
+                      <div className="mt-[3px] text-[18px] font-bold text-[var(--cf-accent-ink)]">
                         {`${formatCompactBytes(cacheStats.estimatedBytes)} · ${cacheStats.digestCount} 篇`}
                       </div>
                     </div>
                   </div>
 
                   <div className="mt-[12px]">
-                    <label className="mb-[4px] block text-[12px] text-[#94A3B8]">
+                    <label className="mb-[4px] block text-[12px] text-[var(--cf-muted)]">
                       最大缓存段落容量上限 (LRU 自动淘汰)
                     </label>
                     <select
@@ -2606,7 +2602,7 @@ export const App: React.FC = () => {
                           '已更新缓存容量上限',
                         )
                       }
-                      className="cf-native-select h-[36px] w-full cursor-pointer rounded-[8px] border border-white/[0.1] bg-[#0E1117] px-[10px] text-[12.5px] text-white focus:outline-none"
+                      className="cf-native-select h-[36px] w-full cursor-pointer rounded-[8px] border border-[var(--cf-border-strong)] bg-[var(--cf-well)] px-[10px] text-[12.5px] text-[var(--cf-ink)] focus:outline-none"
                     >
                       <option value={2000}>2,000 段（轻量）</option>
                       <option value={5000}>5,000 段（推荐默认）</option>
@@ -2615,11 +2611,11 @@ export const App: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="mt-[18px] flex items-center justify-between border-t border-white/[0.06] pt-[14px]">
+                <div className="mt-[18px] flex items-center justify-between border-t border-[var(--cf-border)] pt-[14px]">
                   <button
                     type="button"
                     onClick={() => void refreshTelemetryAndCache()}
-                    className="inline-flex cursor-pointer items-center gap-[5px] text-[12px] text-[#94A3B8] hover:text-white"
+                    className="inline-flex cursor-pointer items-center gap-[5px] text-[12px] text-[var(--cf-muted)] hover:text-[var(--cf-ink)]"
                   >
                     <RefreshCw className="h-[13px] w-[13px]" />
                     <span>刷新统计</span>
@@ -2630,7 +2626,7 @@ export const App: React.FC = () => {
                     data-testid="cf-clear-cache-btn"
                     disabled={clearingCache}
                     onClick={() => void handleClearCache()}
-                    className="inline-flex h-[34px] cursor-pointer items-center gap-[6px] rounded-[8px] border border-[#F43F5E]/35 bg-[#2A151D] px-[13px] text-[12.5px] font-semibold text-[#FDA4AF] hover:bg-[#381A25] disabled:opacity-50"
+                    className="inline-flex h-[34px] cursor-pointer items-center gap-[6px] rounded-[8px] border border-[var(--cf-err-border)] bg-[var(--cf-err-bg)] px-[13px] text-[12.5px] font-semibold text-[var(--cf-err-ink)] hover:opacity-85 disabled:opacity-50"
                   >
                     <Trash2 className="h-[13.5px] w-[13.5px]" />
                     <span>清空本地翻译缓存</span>
@@ -2639,12 +2635,12 @@ export const App: React.FC = () => {
               </section>
 
               {/* 分模型服务商 Token 与成本明细表 (7 cols) */}
-              <section className="col-span-7 flex flex-col justify-between rounded-[16px] border border-white/[0.07] bg-[#14171F] p-[20px]">
+              <section className="col-span-7 flex flex-col justify-between rounded-[14px] border border-[var(--cf-border)] bg-[var(--cf-card)] p-[20px]">
                 <div>
                   <div className="mb-[14px] flex items-center justify-between">
                     <div className="flex items-center gap-[8px]">
-                      <Layers className="h-[17px] w-[17px] text-[#38BDF8]" />
-                      <h3 className="m-0 text-[15px] font-bold text-white">
+                      <Layers className="h-[17px] w-[17px] text-[var(--cf-accent-ink)]" />
+                      <h3 className="m-0 text-[15px] font-bold text-[var(--cf-ink)]">
                         各模型服务 Token 消耗与缓存命中明细
                       </h3>
                     </div>
@@ -2653,7 +2649,7 @@ export const App: React.FC = () => {
                       type="button"
                       data-testid="cf-reset-telemetry-btn"
                       onClick={() => void handleResetTelemetry()}
-                      className="inline-flex cursor-pointer items-center gap-[5px] rounded-[7px] border border-white/[0.08] bg-[#0F1219] px-[10px] py-[5px] text-[11.5px] text-[#94A3B8] hover:text-white"
+                      className="inline-flex cursor-pointer items-center gap-[5px] rounded-[7px] border border-[var(--cf-border)] bg-[var(--cf-well)] px-[10px] py-[5px] text-[12px] text-[var(--cf-muted)] hover:text-[var(--cf-ink)]"
                     >
                       <RotateCcw className="h-[12px] w-[12px]" />
                       <span>重置用量统计</span>
@@ -2661,14 +2657,14 @@ export const App: React.FC = () => {
                   </div>
 
                   {Object.keys(telemetry.byProvider).length === 0 ? (
-                    <div className="rounded-[12px] border border-dashed border-white/[0.08] py-[44px] text-center text-[12.5px] text-[#64748B]">
+                    <div className="rounded-[12px] border border-dashed border-[var(--cf-border-strong)] py-[44px] text-center text-[12.5px] text-[var(--cf-faint)]">
                       暂无 API 调用记录。开启网页精翻后，此处将实时展示各模型的输入/输出 Token、Prompt Cache 命中率与平均延迟。
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full border-collapse text-left text-[12.5px]">
                         <thead>
-                          <tr className="border-b border-white/[0.07] text-[11.5px] text-[#7A8293]">
+                          <tr className="border-b border-[var(--cf-border)] text-[12px] text-[var(--cf-muted)]">
                             <th className="pb-[8px] font-medium">服务</th>
                             <th className="pb-[8px] font-medium">请求数</th>
                             <th className="pb-[8px] font-medium">输入 / 缓存命中</th>
@@ -2684,9 +2680,9 @@ export const App: React.FC = () => {
                             ([pid, stat]) => (
                               <tr
                                 key={pid}
-                                className="border-b border-white/[0.04] text-[#E2E8F0]"
+                                className="border-b border-[var(--cf-border)] text-[var(--cf-ink-2)]"
                               >
-                                <td className="py-[10px] font-semibold">
+                                <td className="py-[10px] font-semibold text-[var(--cf-ink)]">
                                   <div className="flex items-center gap-[7px]">
                                     <ProviderBadgeIcon
                                       providerId={pid}
@@ -2700,17 +2696,17 @@ export const App: React.FC = () => {
                                 </td>
                                 <td className="py-[10px] font-mono">
                                   {`${formatCompactNumber(stat.inputTokens)} / `}
-                                  <span className="text-[#38BDF8]">
+                                  <span className="font-semibold text-[var(--cf-accent-ink)]">
                                     {formatCompactNumber(stat.cachedTokens)}
                                   </span>
                                 </td>
                                 <td className="py-[10px] font-mono">
                                   {formatCompactNumber(stat.outputTokens)}
                                 </td>
-                                <td className="py-[10px] font-mono text-[#94A3B8]">
+                                <td className="py-[10px] font-mono text-[var(--cf-muted)]">
                                   {`${Math.round(stat.avgLatencyMs)} ms`}
                                 </td>
-                                <td className="py-[10px] text-right font-mono text-[#34D399]">
+                                <td className="py-[10px] text-right font-mono font-semibold text-[var(--cf-ok-ink)]">
                                   {`$${stat.estimatedCostUsd.toFixed(4)}`}
                                 </td>
                               </tr>
@@ -2722,12 +2718,12 @@ export const App: React.FC = () => {
                   )}
                 </div>
 
-                <div className="mt-[18px] flex items-center justify-between border-t border-white/[0.06] pt-[14px] text-[12px] text-[#64748B]">
+                <div className="mt-[18px] flex items-center justify-between border-t border-[var(--cf-border)] pt-[14px] text-[12px] text-[var(--cf-faint)]">
                   <span>所有翻译配置、自定义专家与缓存仅存储在当前浏览器本地</span>
                   <button
                     type="button"
                     onClick={() => void handleResetAllSettings()}
-                    className="cursor-pointer text-[#94A3B8] hover:text-[#FDA4AF]"
+                    className="cursor-pointer text-[var(--cf-muted)] hover:text-[var(--cf-err-ink)]"
                   >
                     恢复扩展出厂默认设置
                   </button>

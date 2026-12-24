@@ -111,7 +111,7 @@ export function formatWordbookAsMarkdown(entries: readonly WordbookEntry[]): str
   entries.forEach((entry, idx) => {
     const stars =
       entry.collinsStar && entry.collinsStar > 0 ? ` ${'★'.repeat(entry.collinsStar)}` : '';
-    const starFlag = entry.starred ? ' ⭐' : '';
+    const starFlag = entry.starred ? ' ★' : '';
     const masteredFlag = entry.status === 'mastered' ? ' ✓已掌握' : '';
     lines.push(`## ${idx + 1}. ${entry.word}${stars}${starFlag}${masteredFlag}`);
 

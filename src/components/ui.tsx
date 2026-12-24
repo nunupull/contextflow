@@ -15,7 +15,7 @@ export interface SwitchProps {
 }
 
 /**
- * 丝滑胶囊开关：默认 md = 36×20px（1:1 复刻精翻卡片规范），sm = 30×17px（紧凑页脚开关）
+ * 紧凑阻尼胶囊开关：默认 md = 36×20px（1:1 复刻精翻卡片规范），sm = 30×17px（紧凑页脚开关）
  */
 export const Switch: React.FC<SwitchProps> = ({
   checked,
@@ -47,12 +47,12 @@ export const Switch: React.FC<SwitchProps> = ({
       onClick={() => {
         if (!disabled) onChange(!checked);
       }}
-      className={`relative inline-flex shrink-0 items-center rounded-full p-[2px] transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]/60 ${trackCls} ${
+      className={`relative inline-flex shrink-0 items-center rounded-full p-[2px] transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0284C7]/60 ${trackCls} ${
         disabled ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
       } ${
         checked
-          ? 'bg-gradient-to-r from-[#0EA5E9] to-[#14B8A6]'
-          : 'bg-[#686873]'
+          ? 'bg-gradient-to-r from-[#0284C7] to-[#0D9488]'
+          : 'bg-[var(--cf-switch-off)]'
       }`}
     >
       <span
@@ -75,7 +75,7 @@ export const ProviderBadgeIcon: React.FC<{
   return (
     <span
       style={{ width: `${sizePx}px`, height: `${sizePx}px` }}
-      className="inline-flex shrink-0 items-center justify-center rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.32)] select-none"
+      className="inline-flex shrink-0 items-center justify-center rounded-full border border-black/[0.08] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.12)] select-none"
       aria-hidden="true"
     >
       {renderProviderSvg(id, Math.round(sizePx * 0.68), gradUid)}
@@ -264,7 +264,7 @@ function renderProviderSvg(id: string, iconPx: number, gradUid: string): React.R
  * 精致实心下拉小三角（1:1 对应截图 1 右侧灰色倒三角 ▾）
  */
 export const CaretDownSvg: React.FC<{ className?: string }> = ({
-  className = 'text-[#92929D]',
+  className = 'text-[var(--cf-muted)]',
 }) => (
   <svg
     width="10"

@@ -1,6 +1,6 @@
 // ============================================================
 // ContextFlow AI 网页精翻 — 杂志级正文语义块扫描器 (Magazine-Grade Block Scanner)
-// 完美支持 Noema / Aeon / Medium / Substack / ArXiv HTML / GitHub / HN / Reddit / X：
+// 完整支持 Noema / Aeon / Medium / Substack / ArXiv HTML / GitHub / HN / Reddit / X：
 // - 支持首字下沉 span、行内富文本 p/blockquote/li/h1-h6/figcaption 及 >= 40 字符的叶子正文 div
 // - 严密跳过 <nav>、顶部菜单 <header>、<footer>、<pre>、<code>、<svg>、<video>、<math>、.katex、.notranslate 与表单控件
 // ============================================================

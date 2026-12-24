@@ -324,7 +324,7 @@ export function exportWordbookToMarkdown(
       }
     }
     if (entry.contexts.length > 0) {
-      md.push('- **📍 真实阅读原句溯源**：');
+      md.push('- **真实阅读原句溯源**：');
       for (const ctx of entry.contexts) {
         const linkText = ctx.pageTitle || ctx.hostname || '来源网页';
         const safeUrl = sanitizeExternalUrl(ctx.pageUrl);
