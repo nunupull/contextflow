@@ -1,0 +1,31 @@
+# ContextFlow
+
+> Document-aware bilingual web page translation extension for Chrome and Microsoft Edge (Manifest V3), featuring formula preservation, click-word contextual dictionary, inline word glosses, and a local IndexedDB wordbook with Anki/Markdown export.
+
+## Core Facts
+- Repository: https://github.com/nunupull/contextflow
+- Live Interactive Preview: https://nunupull.github.io/contextflow/
+- Prebuilt Releases: https://github.com/nunupull/contextflow/releases
+- License: MIT
+- Platform: Chrome & Microsoft Edge (Manifest V3)
+- Architecture: WXT, React 19, TypeScript, Shadow DOM (`px`-only, zero `rem`), zero `innerHTML` (CSP & Trusted Types compliant)
+- Data & Privacy Model: Local-first (`chrome.storage.local` + `IndexedDB`), 100% BYOK direct calls from extension background worker to user-configured LLM endpoints or local Ollama; no accounts, no relay server, no paywall.
+
+## What It Does
+- Extracts document theme and terminology before translating segments so domain terms stay consistent across long articles.
+- Keeps a deterministic static system-prompt prefix across segments to hit server-side Prefix Cache (DeepSeek, OpenAI, Anthropic `cache_control`, Gemini).
+- Uses context-fingerprinted cache keys (`p2:` for paragraphs, `d2:` for word senses) so ambiguous sentences never cross-contaminate cache across articles with different topics.
+- Preserves inline links, drop caps (`float: left`), inline code, MathJax/KaTeX/`<math>` formulas, and interactive form/option cards.
+- Offers 18 built-in genre prompts and per-domain custom prompt rules.
+- Click any word to view Collins/Youdao definitions, UK/US phonetics, pronunciation, and sentence-level meaning, pin a concise inline gloss beside the word, and save source sentence snapshots to a local wordbook with flashcards and Anki `.tsv` / Markdown / CSV / JSON export.
+
+## Intentional Scope Boundaries (What It Does NOT Do)
+- Strictly web reading only: does not request tab audio capture permissions or inject video subtitle overlays (handled separately by SubFlow: https://github.com/nunupull/subflow).
+- Does not auto-highlight every unfamiliar word across the screen; only annotates words the user explicitly clicks.
+- Does not route requests through a proprietary subscription proxy.
+
+## Documentation Index
+- English README: https://github.com/nunupull/contextflow/blob/main/README.en.md
+- Chinese README: https://github.com/nunupull/contextflow/blob/main/README.md
+- Engineering Constitution: https://github.com/nunupull/contextflow/blob/main/docs/ENGINEERING_CONSTITUTION.md
+- Architecture Decisions: https://github.com/nunupull/contextflow/tree/main/docs/decisions
