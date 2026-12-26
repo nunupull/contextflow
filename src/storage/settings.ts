@@ -17,6 +17,7 @@ import type {
   GlossaryEntry,
   LlmProfile,
   StatusToastMode,
+  UiLabelTranslateMode,
   WebRefineSettings,
   WordTraceStyle,
 } from '../shared/types';
@@ -192,6 +193,10 @@ export function normalizeSettings(raw?: unknown): WebRefineSettings {
 
   const statusToastMode: StatusToastMode =
     src.display?.statusToastMode === 'minimal' ? 'minimal' : 'auto-hide';
+  const translateUiLabels: UiLabelTranslateMode =
+    src.display?.translateUiLabels === 'always' || src.display?.translateUiLabels === 'off'
+      ? src.display.translateUiLabels
+      : 'auto';
 
   const validTriggers = new Set<DictionaryTriggerMode>(['click', 'dblclick', 'alt-click', 'off']);
   const triggerMode: DictionaryTriggerMode =
@@ -255,6 +260,7 @@ export function normalizeSettings(raw?: unknown): WebRefineSettings {
         clampNumber(src.display?.fontScalePercent, 80, 140, defaults.display.fontScalePercent),
       ),
       statusToastMode,
+      translateUiLabels,
     },
     dictionary: {
       enabled:

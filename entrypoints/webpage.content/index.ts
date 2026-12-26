@@ -20,10 +20,13 @@ import {
   reconstructTranslatedDom,
   routeExpertHeuristic,
   scanTranslatableBlocks,
+  scanTranslatablePlaceholders,
   serializeParagraphWithMasks,
+  shouldAutoEnableUiLabels,
   unwrapOrphanInlineProseRuns,
   wrapOrphanInlineProseRuns,
   type TranslatableBlock,
+  type TranslatablePlaceholder,
 } from '../../src/core';
 import { ensureShadowRootBilingualStyle } from './shadow-style';
 import {
@@ -102,6 +105,7 @@ export function mountContextFlowWebpageEngine(): void {
   let translatedElementCount = 0;
   const inFlightElements = new WeakSet<HTMLElement>();
   const memoryBlockTranslations = new Map<string, string>();
+  let tabUiLabelsOverride: boolean | null = null;
 
   const initialRoute = routeExpertHeuristic({
     url: window.location.href,
@@ -123,6 +127,7 @@ export function mountContextFlowWebpageEngine(): void {
     termCount: 0,
     displayMode: settings.display.mode,
     theme: settings.display.theme,
+    uiLabelsActive: false,
     updatedAt: Date.now(),
   };
 
@@ -131,6 +136,7 @@ export function mountContextFlowWebpageEngine(): void {
   let statusPillEl: HTMLDivElement | null = null;
   let pillExpertEl: HTMLSpanElement | null = null;
   let pillStatusEl: HTMLSpanElement | null = null;
+  let pillUiLabelsBtn: HTMLButtonElement | null = null;
   let pillModeBtn: HTMLButtonElement | null = null;
   let pillRestoreBtn: HTMLButtonElement | null = null;
   let pillAutoHideTimer: ReturnType<typeof setTimeout> | null = null;
@@ -418,6 +424,8 @@ export function mountContextFlowWebpageEngine(): void {
         shadowTrans[i].setAttribute('data-cf-block-theme', effectiveTheme);
       }
     }
+
+    syncAllTranslatedPlaceholdersMode();
   }
 
   function clearStatusPillTimers(): void {
@@ -476,6 +484,17 @@ export function mountContextFlowWebpageEngine(): void {
       pillStatusEl = document.createElement('span');
       pillStatusEl.className = 'cf-web-pill-status';
       pillStatusEl.setAttribute('data-testid', 'cf-web-pill-status');
+
+      pillUiLabelsBtn = document.createElement('button');
+      pillUiLabelsBtn.type = 'button';
+      pillUiLabelsBtn.className = 'cf-web-pill-btn';
+      pillUiLabelsBtn.setAttribute('data-testid', 'cf-web-pill-uilabels');
+      pillUiLabelsBtn.setAttribute('title', '同时翻译界面导航、筛选器与小标签');
+      pillUiLabelsBtn.textContent = '小标签';
+      pillUiLabelsBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        togglePageUiLabelsOnDemand();
+      });
 
       pillModeBtn = document.createElement('button');
       pillModeBtn.type = 'button';
@@ -548,6 +567,7 @@ export function mountContextFlowWebpageEngine(): void {
       statusPillEl.appendChild(dot);
       statusPillEl.appendChild(pillExpertEl);
       statusPillEl.appendChild(pillStatusEl);
+      statusPillEl.appendChild(pillUiLabelsBtn);
       statusPillEl.appendChild(pillModeBtn);
       statusPillEl.appendChild(pillRestoreBtn);
       statusPillEl.appendChild(closeBtn);
@@ -580,6 +600,10 @@ export function mountContextFlowWebpageEngine(): void {
       } else {
         pillStatusEl.textContent = '待命';
       }
+    }
+    if (pillUiLabelsBtn) {
+      pillUiLabelsBtn.style.display = state.phase === 'error' ? 'none' : 'inline-flex';
+      pillUiLabelsBtn.setAttribute('data-active', state.uiLabelsActive ? '1' : '0');
     }
     if (pillModeBtn) {
       pillModeBtn.style.display = state.phase === 'error' ? 'none' : 'inline-flex';
@@ -903,18 +927,204 @@ export function mountContextFlowWebpageEngine(): void {
 
     transEl.appendChild(fragment);
     const effectiveTheme = state.theme ?? settings.display.theme;
+    const layoutKind = block.layoutKind ?? 'prose';
     transEl.setAttribute('data-cf-block-theme', effectiveTheme);
+    transEl.setAttribute('data-cf-layout', layoutKind);
     el.setAttribute('data-cf-translated', '1');
     el.setAttribute('data-cf-block-id', block.id);
+    el.setAttribute('data-cf-layout', layoutKind);
+    if (layoutKind === 'micro-ui') {
+      el.setAttribute('data-cf-ui-label', '1');
+    }
+    if (block.isRailTab) {
+      transEl.setAttribute('data-cf-rail', '1');
+      el.setAttribute('data-cf-rail-host', '1');
+    }
     if (el.getRootNode?.() !== document) {
       ensureShadowRootBilingualStyle(el);
       el.setAttribute('data-cf-block-mode', state.displayMode);
     }
-    el.appendChild(transEl);
+
+    // 针对含尾部下拉箭头 <svg> 的紧凑按钮（如 <button><svg/>Source<svg class="chevron"/></button>），
+    // 将微标签译文插在尾部箭头之前，保持右侧箭头位置不偏移
+    let insertBeforeNode: Node | null = null;
+    if (layoutKind === 'micro-ui' || layoutKind === 'compact-item') {
+      let lastTextIdx = -1;
+      for (let i = 0; i < el.childNodes.length; i++) {
+        const ch = el.childNodes[i];
+        if (ch.nodeType === 3 && (ch.nodeValue ?? '').trim().length > 0) {
+          lastTextIdx = i;
+        }
+      }
+      if (lastTextIdx >= 0) {
+        for (let i = lastTextIdx + 1; i < el.childNodes.length; i++) {
+          const ch = el.childNodes[i];
+          if (ch.nodeType === 1 && (ch as Element).tagName?.toLowerCase() === 'svg') {
+            insertBeforeNode = ch;
+            break;
+          }
+        }
+      }
+    }
+    if (insertBeforeNode) {
+      el.insertBefore(transEl, insertBeforeNode);
+    } else {
+      el.appendChild(transEl);
+    }
     if (!translatedElements.has(el)) {
       translatedElements.add(el);
       translatedElementCount += 1;
     }
+  }
+
+  function formatPlaceholderDisplay(orig: string, trans: string): string {
+    if (state.displayMode === 'translation-only') {
+      return trans;
+    }
+    return `${orig} · ${trans}`;
+  }
+
+  function injectPlaceholderTranslation(
+    item: TranslatablePlaceholder,
+    translatedRaw: string,
+  ): void {
+    const el = item.element;
+    if (!el || !el.isConnected) return;
+    const cleanTrans = translatedRaw.replace(/<\/?(?:x|v)\d+\s*\/?>/gi, '').replace(/\s+/g, ' ').trim();
+    if (!cleanTrans) return;
+    const orig = el.getAttribute('data-cf-orig-placeholder') ?? item.placeholderText;
+    if (!el.hasAttribute('data-cf-orig-placeholder')) {
+      el.setAttribute('data-cf-orig-placeholder', orig);
+    }
+    el.setAttribute('data-cf-placeholder-trans', cleanTrans);
+    el.setAttribute('data-cf-placeholder-translated', '1');
+    el.setAttribute('placeholder', formatPlaceholderDisplay(orig, cleanTrans));
+    if (!translatedElements.has(el)) {
+      translatedElements.add(el);
+      translatedElementCount += 1;
+    }
+  }
+
+  function syncAllTranslatedPlaceholdersMode(): void {
+    for (const root of getAllSearchRoots()) {
+      const inputs = root.querySelectorAll('[data-cf-placeholder-translated="1"]');
+      for (let i = 0; i < inputs.length; i++) {
+        const el = inputs[i];
+        const orig = el.getAttribute('data-cf-orig-placeholder');
+        const trans = el.getAttribute('data-cf-placeholder-trans');
+        if (orig && trans) {
+          el.setAttribute('placeholder', formatPlaceholderDisplay(orig, trans));
+        }
+      }
+    }
+  }
+
+  function restoreTranslatedPlaceholders(): number {
+    let restored = 0;
+    for (const root of getAllSearchRoots()) {
+      const inputs = root.querySelectorAll('[data-cf-placeholder-translated="1"]');
+      for (let i = 0; i < inputs.length; i++) {
+        const el = inputs[i];
+        const orig = el.getAttribute('data-cf-orig-placeholder');
+        if (orig !== null) {
+          el.setAttribute('placeholder', orig);
+        }
+        el.removeAttribute('data-cf-orig-placeholder');
+        el.removeAttribute('data-cf-placeholder-trans');
+        el.removeAttribute('data-cf-placeholder-translated');
+        restored += 1;
+      }
+    }
+    return restored;
+  }
+
+  function removeUiLabelTranslationsOnly(): void {
+    let removed = 0;
+    for (const root of getAllSearchRoots()) {
+      const uiBlocks = root.querySelectorAll('[data-cf-ui-label="1"]');
+      for (let i = 0; i < uiBlocks.length; i++) {
+        const el = uiBlocks[i] as HTMLElement;
+        const injected = el.querySelectorAll('font.cf-web-trans[data-cf-injected="1"]');
+        for (let k = 0; k < injected.length; k++) {
+          injected[k].remove();
+        }
+        el.removeAttribute('data-cf-translated');
+        el.removeAttribute('data-cf-block-id');
+        el.removeAttribute('data-cf-block-mode');
+        el.removeAttribute('data-cf-layout');
+        el.removeAttribute('data-cf-ui-label');
+        el.removeAttribute('data-cf-rail-host');
+        if (el.dataset) {
+          delete el.dataset.cfOrigFs;
+          delete el.dataset.cfOrigLh;
+          delete el.dataset.cfOrigColor;
+        }
+        translatedElements.delete(el);
+        removed += 1;
+      }
+    }
+    removed += restoreTranslatedPlaceholders();
+    if (removed > 0) {
+      translatedElementCount = Math.max(0, translatedElementCount - removed);
+      state.translatedBlocks = Math.max(0, state.translatedBlocks - removed);
+      state.totalBlocks = Math.max(state.translatedBlocks, state.totalBlocks - removed);
+    }
+  }
+
+  function togglePageUiLabelsOnDemand(): void {
+    if (!state.active || !activeAbortController) return;
+    if (state.uiLabelsActive) {
+      tabUiLabelsOverride = false;
+      state.uiLabelsActive = false;
+      removeUiLabelTranslationsOnly();
+      renderStatusPill();
+      reportStateToBackground();
+      return;
+    }
+
+    tabUiLabelsOverride = true;
+    state.uiLabelsActive = true;
+    const epoch = runEpoch;
+    const freshBlocks = scanTranslatableBlocks(document, {
+      targetLang: settings.translation.targetLang,
+      includeUiLabels: true,
+    }).filter((b) => !b.element.hasAttribute('data-cf-translated'));
+    const freshPlaceholders = scanTranslatablePlaceholders(document, {
+      targetLang: settings.translation.targetLang,
+    }).filter((p) => !p.element.hasAttribute('data-cf-placeholder-translated'));
+
+    if (freshBlocks.length === 0 && freshPlaceholders.length === 0) {
+      renderStatusPill();
+      reportStateToBackground();
+      return;
+    }
+
+    const orderedFresh = prioritizeViewportBlocks(freshBlocks);
+    state.totalBlocks += orderedFresh.length + freshPlaceholders.length;
+    state.phase = 'translating';
+    renderStatusPill();
+    reportStateToBackground();
+
+    void translateBlockQueue(
+      orderedFresh,
+      epoch,
+      state.digest,
+      activeAbortController.signal,
+      freshPlaceholders,
+    )
+      .then(() => {
+        if (epoch === runEpoch && state.active) {
+          state.phase = 'ready';
+          renderStatusPill();
+          reportStateToBackground();
+        }
+      })
+      .catch(() => {
+        if (epoch === runEpoch && state.active) {
+          state.phase = 'ready';
+          renderStatusPill();
+        }
+      });
   }
 
   function stopMutationWatcher(): void {
@@ -952,6 +1162,9 @@ export function mountContextFlowWebpageEngine(): void {
         mb.removeAttribute('data-cf-translated');
         mb.removeAttribute('data-cf-block-id');
         mb.removeAttribute('data-cf-block-mode');
+        mb.removeAttribute('data-cf-layout');
+        mb.removeAttribute('data-cf-ui-label');
+        mb.removeAttribute('data-cf-rail-host');
         if (mb.dataset) {
           delete mb.dataset.cfOrigFs;
           delete mb.dataset.cfOrigLh;
@@ -966,13 +1179,16 @@ export function mountContextFlowWebpageEngine(): void {
         }
       }
     }
+    restoreTranslatedPlaceholders();
     unwrapOrphanInlineProseRuns(document);
     translatedElements = new WeakSet<HTMLElement>();
     translatedElementCount = 0;
     lastIncrementalDynamicTranslateAt = 0;
+    tabUiLabelsOverride = null;
 
     state.active = false;
     state.phase = 'idle';
+    state.uiLabelsActive = false;
     state.error = undefined;
     state.errorCode = undefined;
     state.translatedBlocks = 0;
@@ -1009,14 +1225,28 @@ export function mountContextFlowWebpageEngine(): void {
     epoch: number,
     digest: SemanticDigest | undefined,
     signal: AbortSignal,
+    placeholdersToProcess: TranslatablePlaceholder[] = [],
   ): Promise<void> {
-    if (blocksToProcess.length === 0 || epoch !== runEpoch || signal.aborted) return;
+    if (
+      (blocksToProcess.length === 0 && placeholdersToProcess.length === 0) ||
+      epoch !== runEpoch ||
+      signal.aborted
+    ) {
+      return;
+    }
 
-    const prepared: Array<{
-      block: TranslatableBlock;
+    // 页内 Singleflight 去重合并：同一批中重复出现的短标签（如 8 个 "By Figma"）仅占 1 个模型请求槽位
+    interface UniqueBatchEntry {
+      id: string;
       maskedText: string;
+      plainText: string;
       memKey: string;
-    }> = [];
+      blocks: TranslatableBlock[];
+      placeholders: TranslatablePlaceholder[];
+    }
+
+    const uniqueEntries: UniqueBatchEntry[] = [];
+    const entryByMemKey = new Map<string, UniqueBatchEntry>();
 
     const targetLang = settings.translation.targetLang;
     for (const block of blocksToProcess) {
@@ -1031,25 +1261,75 @@ export function mountContextFlowWebpageEngine(): void {
         injectBlockTranslation(block, memHit);
         state.translatedBlocks += 1;
         state.cachedBlocks = (state.cachedBlocks ?? 0) + 1;
+        continue;
+      }
+      inFlightElements.add(block.element);
+      const existingGroup = entryByMemKey.get(memKey);
+      if (existingGroup) {
+        existingGroup.blocks.push(block);
       } else {
-        inFlightElements.add(block.element);
-        prepared.push({
-          block,
+        const entry: UniqueBatchEntry = {
+          id: block.id,
           maskedText: serialized.maskedText,
+          plainText: block.plainText,
           memKey,
-        });
+          blocks: [block],
+          placeholders: [],
+        };
+        entryByMemKey.set(memKey, entry);
+        uniqueEntries.push(entry);
+      }
+    }
+
+    for (const ph of placeholdersToProcess) {
+      if (
+        ph.element.hasAttribute('data-cf-placeholder-translated') ||
+        inFlightElements.has(ph.element)
+      ) {
+        continue;
+      }
+      const memKey = `${targetLang}|${state.resolvedExpertId || 'auto'}|${ph.placeholderText}`;
+      const memHit = settings.cache.enabled ? memoryBlockTranslations.get(memKey) : undefined;
+      if (memHit) {
+        injectPlaceholderTranslation(ph, memHit);
+        state.translatedBlocks += 1;
+        state.cachedBlocks = (state.cachedBlocks ?? 0) + 1;
+        continue;
+      }
+      inFlightElements.add(ph.element);
+      const existingGroup = entryByMemKey.get(memKey);
+      if (existingGroup) {
+        existingGroup.placeholders.push(ph);
+      } else {
+        const entry: UniqueBatchEntry = {
+          id: ph.id,
+          maskedText: ph.placeholderText,
+          plainText: ph.placeholderText,
+          memKey,
+          blocks: [],
+          placeholders: [ph],
+        };
+        entryByMemKey.set(memKey, entry);
+        uniqueEntries.push(entry);
       }
     }
 
     renderStatusPill();
-    if (prepared.length === 0) return;
+    if (uniqueEntries.length === 0) return;
 
-    const batchSize = Math.max(2, Math.min(16, settings.translation.batchSize || 8));
+    const baseBatchSize = Math.max(2, Math.min(16, settings.translation.batchSize || 8));
     const concurrency = Math.max(1, Math.min(6, settings.translation.concurrency || 3));
 
-    const batches: Array<typeof prepared> = [];
-    for (let i = 0; i < prepared.length; i += batchSize) {
-      batches.push(prepared.slice(i, i + batchSize));
+    // 自适应微标签打包：连续短标签（均长 <= 36 字符）最多每批打包 20 个，单次请求完成整块面板翻译
+    const batches: Array<UniqueBatchEntry[]> = [];
+    let cursor = 0;
+    while (cursor < uniqueEntries.length) {
+      const probe = uniqueEntries.slice(cursor, cursor + 20);
+      const avgLen =
+        probe.reduce((sum, item) => sum + item.maskedText.length, 0) / Math.max(1, probe.length);
+      const step = avgLen <= 36 ? Math.min(20, Math.max(baseBatchSize, 16)) : baseBatchSize;
+      batches.push(uniqueEntries.slice(cursor, cursor + step));
+      cursor += step;
     }
 
     const batchContextByIndex: Array<Array<{ source: string; translation: string }>> = new Array(
@@ -1078,7 +1358,7 @@ export function mountContextFlowWebpageEngine(): void {
         if (!batch || batch.length === 0) continue;
 
         const nextBatch = batches[currentIdx + 1];
-        const lookahead = nextBatch ? nextBatch.slice(0, 2).map((b) => b.block.plainText) : [];
+        const lookahead = nextBatch ? nextBatch.slice(0, 2).map((b) => b.plainText) : [];
         const preceding = getDocumentOrderPreceding(currentIdx);
 
         try {
@@ -1090,7 +1370,7 @@ export function mountContextFlowWebpageEngine(): void {
             targetLang: settings.translation.targetLang,
             digest,
             precedingContext: preceding,
-            items: batch.map((item) => ({ id: item.block.id, text: item.maskedText })),
+            items: batch.map((item) => ({ id: item.id, text: item.maskedText })),
             lookaheadContext: lookahead,
           });
 
@@ -1111,13 +1391,19 @@ export function mountContextFlowWebpageEngine(): void {
 
           const doneEntries: Array<{ source: string; translation: string }> = [];
           for (const item of batch) {
-            const translated = res.data.translations[item.block.id];
+            const translated = res.data.translations[item.id];
             if (translated) {
               memoryBlockTranslations.set(item.memKey, translated);
-              injectBlockTranslation(item.block, translated);
-              state.translatedBlocks += 1;
+              for (const blk of item.blocks) {
+                injectBlockTranslation(blk, translated);
+                state.translatedBlocks += 1;
+              }
+              for (const ph of item.placeholders) {
+                injectPlaceholderTranslation(ph, translated);
+                state.translatedBlocks += 1;
+              }
               doneEntries.push({
-                source: item.block.plainText,
+                source: item.plainText,
                 translation: translated,
               });
             }
@@ -1127,7 +1413,12 @@ export function mountContextFlowWebpageEngine(): void {
           batchErrors.push(err instanceof Error ? err.message : String(err));
         } finally {
           for (const item of batch) {
-            inFlightElements.delete(item.block.element);
+            for (const blk of item.blocks) {
+              inFlightElements.delete(blk.element);
+            }
+            for (const ph of item.placeholders) {
+              inFlightElements.delete(ph.element);
+            }
           }
         }
 
@@ -1212,14 +1503,26 @@ export function mountContextFlowWebpageEngine(): void {
         wrapOrphanInlineProseRuns(document);
         const freshBlocks = scanTranslatableBlocks(document, {
           targetLang: settings.translation.targetLang,
+          includeUiLabels: Boolean(state.uiLabelsActive),
         }).filter((b) => !b.element.hasAttribute('data-cf-translated'));
-        if (freshBlocks.length === 0) return;
+        const freshPlaceholders = state.uiLabelsActive
+          ? scanTranslatablePlaceholders(document, {
+              targetLang: settings.translation.targetLang,
+            }).filter((p) => !p.element.hasAttribute('data-cf-placeholder-translated'))
+          : [];
+        if (freshBlocks.length === 0 && freshPlaceholders.length === 0) return;
         const orderedFresh = prioritizeViewportBlocks(freshBlocks);
         lastIncrementalDynamicTranslateAt = Date.now();
-        state.totalBlocks += orderedFresh.length;
+        state.totalBlocks += orderedFresh.length + freshPlaceholders.length;
         state.phase = 'translating';
         renderStatusPill();
-        void translateBlockQueue(orderedFresh, epoch, digest, activeAbortController.signal)
+        void translateBlockQueue(
+          orderedFresh,
+          epoch,
+          digest,
+          activeAbortController.signal,
+          freshPlaceholders,
+        )
           .then(() => {
             if (epoch === runEpoch && state.active) {
               lastIncrementalDynamicTranslateAt = Date.now();
@@ -1369,11 +1672,35 @@ export function mountContextFlowWebpageEngine(): void {
       renderFloatingBall();
 
       wrapOrphanInlineProseRuns(document);
-      const allBlocks = scanTranslatableBlocks(document, {
+      const configuredUiMode =
+        tabUiLabelsOverride === true
+          ? 'always'
+          : tabUiLabelsOverride === false
+            ? 'off'
+            : (settings.display.translateUiLabels ?? 'auto');
+      const baseBlocks = scanTranslatableBlocks(document, {
         targetLang: settings.translation.targetLang,
+        includeUiLabels: false,
       });
+      const autoUiLabels =
+        configuredUiMode === 'auto' &&
+        shouldAutoEnableUiLabels(document, baseBlocks, document.body ?? document.documentElement);
+      const effectiveIncludeUiLabels = configuredUiMode === 'always' || autoUiLabels;
+      state.uiLabelsActive = effectiveIncludeUiLabels;
 
-      if (allBlocks.length === 0) {
+      const allBlocks = effectiveIncludeUiLabels
+        ? scanTranslatableBlocks(document, {
+            targetLang: settings.translation.targetLang,
+            includeUiLabels: true,
+          })
+        : baseBlocks;
+      const allPlaceholders = effectiveIncludeUiLabels
+        ? scanTranslatablePlaceholders(document, {
+            targetLang: settings.translation.targetLang,
+          })
+        : [];
+
+      if (allBlocks.length === 0 && allPlaceholders.length === 0) {
         state.phase = 'ready';
         state.totalBlocks = 0;
         state.translatedBlocks = 0;
@@ -1384,7 +1711,7 @@ export function mountContextFlowWebpageEngine(): void {
       }
 
       const orderedBlocks = prioritizeViewportBlocks(allBlocks);
-      state.totalBlocks = orderedBlocks.length;
+      state.totalBlocks = orderedBlocks.length + allPlaceholders.length;
       state.translatedBlocks = 0;
       state.cachedBlocks = 0;
 
@@ -1410,8 +1737,12 @@ export function mountContextFlowWebpageEngine(): void {
       renderStatusPill();
       reportStateToBackground();
 
+      const isCompactAppWorkspace =
+        effectiveIncludeUiLabels &&
+        allBlocks.every((b) => b.layoutKind !== 'prose' || b.plainText.length < 80);
+
       let digest: SemanticDigest | undefined;
-      if (settings.refine.enabled) {
+      if (settings.refine.enabled && !isCompactAppWorkspace) {
         const preflightRes = await sendRuntimeMessage({
           type: 'WEBPAGE_PREFLIGHT',
           url: skeleton.url,
@@ -1456,7 +1787,7 @@ export function mountContextFlowWebpageEngine(): void {
       renderStatusPill();
       reportStateToBackground();
 
-      await translateBlockQueue(orderedBlocks, epoch, digest, controller.signal);
+      await translateBlockQueue(orderedBlocks, epoch, digest, controller.signal, allPlaceholders);
 
       if (epoch !== runEpoch || controller.signal.aborted) return;
 
@@ -1546,8 +1877,14 @@ export function mountContextFlowWebpageEngine(): void {
     wrapOrphanInlineProseRuns(document);
     const freshBlocks = scanTranslatableBlocks(document, {
       targetLang: settings.translation.targetLang,
+      includeUiLabels: Boolean(state.uiLabelsActive),
     }).filter((b) => !b.element.hasAttribute('data-cf-translated'));
-    if (freshBlocks.length === 0) {
+    const freshPlaceholders = state.uiLabelsActive
+      ? scanTranslatablePlaceholders(document, {
+          targetLang: settings.translation.targetLang,
+        }).filter((p) => !p.element.hasAttribute('data-cf-placeholder-translated'))
+      : [];
+    if (freshBlocks.length === 0 && freshPlaceholders.length === 0) {
       // 若用户刚打开评论抽屉且动态观察器在过去 1.8 秒内已自动完成新评论翻译，此时首次点击悬浮「译」按钮唤醒进度胶囊确认即可，避免误将整页清空还原
       if (
         source === 'float-ball' &&
@@ -1572,10 +1909,19 @@ export function mountContextFlowWebpageEngine(): void {
         return false;
       }
     });
-    if (visibleFresh.length === 0) return false;
+    const visibleFreshPh = freshPlaceholders.filter((p) => {
+      try {
+        const r = p.element.getBoundingClientRect();
+        return r.bottom > 0 && r.top < vh;
+      } catch {
+        return false;
+      }
+    });
+    if (visibleFresh.length === 0 && visibleFreshPh.length === 0) return false;
 
     const notYetQueued = freshBlocks.filter((b) => !inFlightElements.has(b.element));
-    if (notYetQueued.length === 0) {
+    const notYetQueuedPh = freshPlaceholders.filter((p) => !inFlightElements.has(p.element));
+    if (notYetQueued.length === 0 && notYetQueuedPh.length === 0) {
       // 新展开的评论块已由 MutationObserver 送入后台翻译队列中，保持任务继续并唤醒状态胶囊提示进度，绝不误触发整页还原
       renderStatusPill();
       statusPillEl?.removeAttribute('data-collapsed');
@@ -1584,11 +1930,17 @@ export function mountContextFlowWebpageEngine(): void {
 
     const epoch = runEpoch;
     const ordered = prioritizeViewportBlocks(notYetQueued);
-    state.totalBlocks += ordered.length;
+    state.totalBlocks += ordered.length + notYetQueuedPh.length;
     state.phase = 'translating';
     renderStatusPill();
     reportStateToBackground();
-    void translateBlockQueue(ordered, epoch, state.digest, activeAbortController.signal)
+    void translateBlockQueue(
+      ordered,
+      epoch,
+      state.digest,
+      activeAbortController.signal,
+      notYetQueuedPh,
+    )
       .then(() => {
         if (epoch === runEpoch && state.active) {
           state.phase = 'ready';

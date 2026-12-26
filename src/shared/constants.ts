@@ -478,6 +478,7 @@ export const DEFAULT_SETTINGS: WebRefineSettings = {
     selectionPopup: true,
     fontScalePercent: 100,
     statusToastMode: 'auto-hide',
+    translateUiLabels: 'auto',
   },
   dictionary: {
     enabled: true,

@@ -155,6 +155,8 @@ export type WebpageThemePreset =
 
 export type StatusToastMode = 'auto-hide' | 'minimal';
 
+export type UiLabelTranslateMode = 'auto' | 'always' | 'off';
+
 export type DictionaryTriggerMode = 'click' | 'dblclick' | 'alt-click' | 'off';
 
 export type WordTraceStyle = 'inline-pill' | 'ruby-above';
@@ -202,6 +204,7 @@ export interface WebpageTranslateState {
   digest?: SemanticDigest;
   displayMode: WebpageDisplayMode;
   theme?: WebpageThemePreset;
+  uiLabelsActive?: boolean;
   error?: string;
   errorCode?: WebErrorCode;
   updatedAt?: number;
@@ -355,6 +358,7 @@ export interface WebRefineSettings {
     selectionPopup: boolean;
     fontScalePercent: number;
     statusToastMode: StatusToastMode;
+    translateUiLabels?: UiLabelTranslateMode;
   };
   dictionary: {
     enabled: boolean;

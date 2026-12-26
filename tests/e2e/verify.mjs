@@ -3642,6 +3642,199 @@ async function runBrowserE2E() {
         }
       },
     );
+
+    // --------------------------------------------------------
+    // Check 24: App Workspace Micro-Labels, Catalog Rows, Singleflight Dedup, Placeholder & [小标签] Toggle (/figma-tools-panel)
+    // --------------------------------------------------------
+    await runCheck(
+      'Check 24: Figma Tools Panel Auto UI Micro-Labels, Catalog Rows, Singleflight Dedup, Input Placeholder & [小标签] Toggle',
+      async () => {
+        const figmaPage = await context.newPage();
+        const figmaErrors = attachErrorCollector(figmaPage);
+        try {
+          await figmaPage.setViewportSize({ width: 1280, height: 860 });
+          mock.resetStats();
+
+          await figmaPage.goto(`${mock.origin}/figma-tools-panel`, {
+            waitUntil: 'domcontentloaded',
+          });
+          await figmaPage.waitForSelector('#row-chart', { timeout: 10000 });
+          await figmaPage.waitForTimeout(250);
+
+          // 1) Press Alt+A on Figma workspace -> auto-enables UI micro-labels & routes to 设计产品 with 0 wasted Pre-Flight RTT
+          await figmaPage.keyboard.press('Alt+KeyA');
+          await waitForCondition(
+            async () =>
+              (await figmaPage
+                .locator('[data-testid="cf-web-status-pill"]')
+                .getAttribute('data-phase')
+                .catch(() => '')) === 'ready',
+            { timeoutMs: 12000, label: 'Figma tools panel phase=ready' },
+          );
+
+          const bilingualAudit = await figmaPage.evaluate(() => {
+            const getTr = (sel) =>
+              document.querySelector(`${sel} font.cf-web-trans[data-cf-injected="1"]`)?.textContent?.trim() || '';
+            const createSvgsVisible = Array.from(document.querySelectorAll('#btn-create svg')).filter(
+              (s) => getComputedStyle(s).display !== 'none',
+            ).length;
+            const byFigmaTrCount = Array.from(document.querySelectorAll('.by-figma')).filter((el) =>
+              (el.querySelector('font.cf-web-trans')?.textContent || '').includes('Figma 出品'),
+            ).length;
+            const r1 = document.getElementById('row-chart')?.getBoundingClientRect();
+            const r2 = document.getElementById('row-airbrush')?.getBoundingClientRect();
+            const microFonts = Array.from(
+              document.querySelectorAll('font.cf-web-trans[data-cf-injected="1"]'),
+            ).map((el) => Number.parseFloat(getComputedStyle(el).fontSize) || 0);
+            const minFontSize = microFonts.length > 0 ? Math.min(...microFonts) : 0;
+
+            return {
+              pillExpert:
+                document.querySelector('[data-testid="cf-web-pill-expert"]')?.textContent?.trim() || '',
+              pillUiActive:
+                document.querySelector('[data-testid="cf-web-pill-uilabels"]')?.getAttribute('data-active') || '',
+              badgeFree: getTr('#badge-free'),
+              btnCreate: getTr('#btn-create'),
+              tabFile: getTr('#tab-file'),
+              tabTools: getTr('#tab-tools'),
+              tabVariables: getTr('#tab-variables'),
+              filterSource: getTr('#filter-source'),
+              filterCategory: getTr('#filter-category'),
+              rowChart: getTr('#row-chart .tool-title'),
+              rowAirbrush: getTr('#row-airbrush .tool-title'),
+              rowMockup: getTr('#row-mockup .tool-title'),
+              rowGlyphs: getTr('#row-glyphs .tool-title'),
+              byFigmaTrCount,
+              searchPlaceholder: document.getElementById('search-tools')?.getAttribute('placeholder') || '',
+              skippedNoiseTranslated: [
+                '#drafts-zh',
+                '#heading-rec',
+                '#row-zh-plugin .tool-title',
+                '#count-mockup',
+                '#chip-shortcut',
+                '#chip-svg',
+              ].some((sel) => Boolean(document.querySelector(`${sel} font.cf-web-trans`))),
+              createSvgsVisible,
+              rowsNonOverlapping: Boolean(r1 && r2 && r1.bottom <= r2.top + 1),
+              minFontSize,
+            };
+          });
+
+          // Verify Singleflight deduplication: "By Figma" (8 rows in DOM) sent at most ONCE to LLM!
+          const byFigmaSentCount = mock.stats.requestsLog
+            .filter((r) => r.kind === 'batch')
+            .reduce((sum, r) => sum + (r.userPrompt.match(/"By Figma"/g) || []).length, 0);
+
+          assert(
+            bilingualAudit.pillExpert.includes('产品设计') &&
+              bilingualAudit.pillUiActive === '1' &&
+              mock.stats.preflightRequests === 0 &&
+              byFigmaSentCount <= 1,
+            `Figma workspace routing/fast-path/dedup failed: ${JSON.stringify({ bilingualAudit, preflight: mock.stats.preflightRequests, byFigmaSentCount })}`,
+          );
+          assert(
+            bilingualAudit.badgeFree === '免费' &&
+              bilingualAudit.btnCreate.includes('创建') &&
+              bilingualAudit.tabFile === '文件' &&
+              bilingualAudit.tabTools === '工具' &&
+              bilingualAudit.tabVariables === '变量' &&
+              bilingualAudit.filterSource === '来源' &&
+              bilingualAudit.filterCategory === '分类' &&
+              bilingualAudit.rowChart === '图表生成器' &&
+              bilingualAudit.rowAirbrush === '颗粒喷枪' &&
+              bilingualAudit.rowMockup === '屏幕样机' &&
+              bilingualAudit.rowGlyphs === '字形' &&
+              bilingualAudit.byFigmaTrCount === 8 &&
+              bilingualAudit.searchPlaceholder === 'Search all tools · 搜索全部工具',
+            `Missing expected Figma micro-label or catalog translations: ${JSON.stringify(bilingualAudit)}`,
+          );
+          assert(
+            !bilingualAudit.skippedNoiseTranslated &&
+              bilingualAudit.createSvgsVisible === 1 &&
+              bilingualAudit.rowsNonOverlapping &&
+              bilingualAudit.minFontSize >= 12,
+            `Layout/optical/noise invariants failed: ${JSON.stringify(bilingualAudit)}`,
+          );
+
+          // 2) Switch to 仅译文 -> placeholder switches to pure Chinese, Create button keeps 1 visible chevron SVG
+          await figmaPage.locator('[data-testid="cf-web-float-dock"]').hover();
+          await figmaPage.locator('[data-testid="cf-web-pill-mode"]').click();
+          await figmaPage.waitForTimeout(120);
+
+          const transOnlyAudit = await figmaPage.evaluate(() => ({
+            mode: document.documentElement.getAttribute('data-cf-mode'),
+            placeholder: document.getElementById('search-tools')?.getAttribute('placeholder') || '',
+            createSvgsVisible: Array.from(document.querySelectorAll('#btn-create svg')).filter(
+              (s) => getComputedStyle(s).display !== 'none',
+            ).length,
+          }));
+          assert(
+            transOnlyAudit.mode === 'translation-only' &&
+              transOnlyAudit.placeholder === '搜索全部工具' &&
+              transOnlyAudit.createSvgsVisible === 1,
+            `Translation-only mode failed on Figma micro-labels: ${JSON.stringify(transOnlyAudit)}`,
+          );
+
+          // Switch back to 双语, then toggle [小标签] OFF -> UI labels & placeholder restore cleanly while catalog rows remain translated!
+          await figmaPage.locator('[data-testid="cf-web-float-dock"]').hover();
+          await figmaPage.locator('[data-testid="cf-web-pill-mode"]').click();
+          await figmaPage.locator('[data-testid="cf-web-float-dock"]').hover();
+          await figmaPage.locator('[data-testid="cf-web-pill-uilabels"]').click();
+          await figmaPage.waitForTimeout(150);
+
+          const uiOffAudit = await figmaPage.evaluate(() => ({
+            pillUiActive:
+              document.querySelector('[data-testid="cf-web-pill-uilabels"]')?.getAttribute('data-active') || '',
+            badgeFreeHasTr: Boolean(document.querySelector('#badge-free font.cf-web-trans')),
+            tabToolsHasTr: Boolean(document.querySelector('#tab-tools font.cf-web-trans')),
+            placeholder: document.getElementById('search-tools')?.getAttribute('placeholder') || '',
+            rowChartStillTr: Boolean(document.querySelector('#row-chart .tool-title font.cf-web-trans')),
+          }));
+          assert(
+            uiOffAudit.pillUiActive === '0' &&
+              !uiOffAudit.badgeFreeHasTr &&
+              !uiOffAudit.tabToolsHasTr &&
+              uiOffAudit.placeholder === 'Search all tools' &&
+              uiOffAudit.rowChartStillTr,
+            `Toggling [小标签] OFF did not cleanly isolate UI labels from catalog rows: ${JSON.stringify(uiOffAudit)}`,
+          );
+
+          // 3) Toggle [小标签] back ON -> UI labels & placeholder re-translate smoothly from memory cache
+          await figmaPage.locator('[data-testid="cf-web-float-dock"]').hover();
+          await figmaPage.locator('[data-testid="cf-web-pill-uilabels"]').click();
+          await waitForCondition(
+            async () =>
+              figmaPage.evaluate(
+                () =>
+                  Boolean(document.querySelector('#tab-tools font.cf-web-trans')) &&
+                  document.getElementById('search-tools')?.getAttribute('placeholder') ===
+                    'Search all tools · 搜索全部工具',
+              ),
+            { timeoutMs: 8000, label: 'Re-enabling [小标签] translates tabs & placeholder' },
+          );
+
+          // 4) Press Alt+A -> 100% lossless full DOM & placeholder restoration with 0 page errors
+          await figmaPage.keyboard.press('Alt+KeyA');
+          await waitForCondition(
+            async () =>
+              figmaPage.evaluate(
+                () =>
+                  document.querySelectorAll('[data-cf-injected="1"]').length === 0 &&
+                  document.getElementById('search-tools')?.getAttribute('placeholder') === 'Search all tools',
+              ),
+            { timeoutMs: 8000, label: 'Alt+A lossless restore on Figma panel' },
+          );
+          assert(
+            figmaErrors.pageErrors.length === 0 && figmaErrors.consoleErrors.length === 0,
+            `Unexpected console/page errors on Figma panel: ${JSON.stringify(figmaErrors)}`,
+          );
+
+          return `Auto UI labels + 8x Singleflight dedup ("By Figma" sent ${byFigmaSentCount}x), 0 Pre-Flight RTT, minFont=${bilingualAudit.minFontSize}px, 0 row overlap, placeholder + [小标签] toggle + Alt+A restore OK`;
+        } finally {
+          await figmaPage.close().catch(() => {});
+        }
+      },
+    );
   } finally {
     if (context) {
       await context.close().catch(() => {});

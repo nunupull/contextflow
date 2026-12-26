@@ -23,6 +23,36 @@ font.cf-web-trans[data-cf-injected="1"] {
   overflow-wrap: break-word;
   unicode-bidi: plaintext;
 }
+font.cf-web-trans[data-cf-injected="1"][data-cf-layout="compact-item"],
+font.cf-web-trans[data-cf-injected="1"][data-cf-layout="micro-ui"] {
+  display: inline;
+  margin: 0px 0px 0px 5px;
+  padding: 0px !important;
+  border: none !important;
+  font-size: max(12px, calc(0.9em * var(--cf-font-scale, 1)));
+  line-height: 1.3;
+  font-weight: normal;
+  opacity: 0.86;
+}
+font.cf-web-trans[data-cf-injected="1"][data-cf-rail="1"] {
+  display: block;
+  margin: 1px 0px 0px 0px;
+  padding: 0px !important;
+  border: none !important;
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: center;
+}
+[data-cf-translated="1"][data-cf-rail-host="1"] {
+  height: auto !important;
+  overflow: visible !important;
+}
+[data-cf-translated="1"]:not([data-cf-block-mode="translation-only"]) > font.cf-web-trans[data-cf-injected="1"][data-cf-layout="micro-ui"] svg,
+[data-cf-translated="1"]:not([data-cf-block-mode="translation-only"]) > font.cf-web-trans[data-cf-injected="1"][data-cf-layout="compact-item"] svg,
+[data-cf-translated="1"]:not([data-cf-block-mode="translation-only"]) > font.cf-web-trans[data-cf-injected="1"][data-cf-layout="micro-ui"] img,
+[data-cf-translated="1"]:not([data-cf-block-mode="translation-only"]) > font.cf-web-trans[data-cf-injected="1"][data-cf-layout="compact-item"] img {
+  display: none !important;
+}
 font.cf-web-trans[data-cf-injected="1"][data-cf-block-theme="classic-line"],
 font.cf-web-trans[data-cf-injected="1"]:not([data-cf-block-theme]) {
   border-left: 3px solid rgba(14, 165, 233, 0.72);
@@ -63,10 +93,19 @@ font.cf-web-trans[data-cf-injected="1"][data-cf-block-theme="learning-blur"]:hov
   line-height: var(--cf-host-lh, 1.68) !important;
   color: var(--cf-host-color, #1e293b) !important;
   margin-top: 0px !important;
+  margin-left: 0px !important;
   border: none !important;
   padding-left: 0px !important;
   filter: none !important;
   opacity: 1 !important;
+}
+[data-cf-translated="1"][data-cf-block-mode="translation-only"][data-cf-layout="micro-ui"] > font.cf-web-trans[data-cf-injected="1"] {
+  display: inline-flex;
+  flex-direction: inherit;
+  align-items: inherit;
+  justify-content: inherit;
+  gap: inherit;
+  font-size: max(12px, calc(var(--cf-host-fs, 12px) * var(--cf-font-scale, 1))) !important;
 }
 font.cf-web-trans[data-cf-injected="1"] a {
   color: #0284c7;

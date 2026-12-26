@@ -7,7 +7,49 @@
 
 import { shortHashSync } from './hash';
 import { isCjkDominant } from './text';
-import { hasClassName, isAtomicInlineElement, isContextFlowOwnElement } from './dom-masker';
+import {
+  getFastAttrNames,
+  getFastClassName,
+  hasClassName,
+  isAtomicInlineElement,
+  isContextFlowOwnElement,
+} from './dom-masker';
+import {
+  collectAccessibleSubroots,
+  collectDomScanInventory,
+  collectOpenShadowRoots,
+  COMMENT_BODY_MARKER_RE,
+  COMPACT_METADATA_NOISE_RE,
+  computeTargetScriptDensity,
+  detectDocumentHasLayout,
+  getBoundedProseInfo,
+  getParentOrShadowHost,
+  hasBoundedChildCount,
+  hasBylineClassAncestor,
+  isLikelyAuthorOrUserLabel,
+  isNonProseNoise,
+  parseInlineStyleProp,
+  UI_ACTION_NOISE_RE,
+  unwrapOrphanInlineProseRuns,
+  type BoundedProseInfo,
+} from './selection-and-layout';
+import {
+  classifyUiLabelLeafSpan,
+  createCatalogScanMemo,
+  detectIsNarrowVerticalRail,
+  hasMicroUiControlAncestor,
+  hasProseLeafAncestor,
+  isCatalogInteractiveRowContainer,
+  isCompactUiLabelCandidate,
+  isElementVisible,
+  isStructuredCatalogItemBlock,
+  scanTranslatablePlaceholdersWithHelpers,
+  shouldAutoEnableUiLabels,
+  type BlockLayoutKind,
+  type CatalogScanMemo,
+  type TranslatablePlaceholder,
+  type UiLabelTranslateMode,
+} from './ui-label-classifier';
 
 const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
@@ -36,7 +78,7 @@ export const CANDIDATE_BLOCK_SELECTOR = [
   '[data-testid="tweetText"]',
 ].join(', ');
 
-const EXCLUDED_ANCESTOR_TAGS = new Set([
+const HARD_EXCLUDED_ANCESTOR_TAGS = new Set([
   'pre',
   'code',
   'script',
@@ -45,8 +87,6 @@ const EXCLUDED_ANCESTOR_TAGS = new Set([
   'svg',
   'math',
   'mjx-container',
-  'nav',
-  'footer',
   'video',
   'audio',
   'picture',
@@ -59,6 +99,8 @@ const EXCLUDED_ANCESTOR_TAGS = new Set([
   'head',
   'contextflow-web-ui',
 ]);
+
+const CHROME_EXCLUDED_ANCESTOR_TAGS = new Set(['nav', 'footer']);
 
 const EXCLUDED_ARIA_ROLES = new Set([
   'navigation',
@@ -99,6 +141,10 @@ const EXCLUDED_CLASS_NAMES = [
   'coral-comment-actionBar',
   'coral-comment-username',
 ];
+
+const EXCLUDED_CLASS_RE = new RegExp(
+  `(?:^|\\s)(?:${EXCLUDED_CLASS_NAMES.join('|')})(?:\\s|$)`,
+);
 
 const NESTED_BLOCK_TAGS = new Set([
   'p',
@@ -141,20 +187,11 @@ const NESTED_BLOCK_TAGS = new Set([
 const MAIN_REGION_TAGS = new Set(['article', 'main']);
 const SECONDARY_REGION_TAGS = new Set(['aside']);
 
-const HAN_GLOBAL_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g;
-const KANA_GLOBAL_RE = /[\u3040-\u30ff\uff66-\uff9f]/g;
-const HANGUL_GLOBAL_RE = /[\uac00-\ud7af]/g;
-const CYRILLIC_GLOBAL_RE = /[\u0400-\u04ff]/g;
-const ARABIC_GLOBAL_RE = /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]/g;
-const HEBREW_GLOBAL_RE = /[\u0590-\u05ff]/g;
-const THAI_GLOBAL_RE = /[\u0e00-\u0e7f]/g;
-const GREEK_GLOBAL_RE = /[\u0370-\u03ff]/g;
-const DEVANAGARI_GLOBAL_RE = /[\u0900-\u097f]/g;
-const UNICODE_LETTER_GLOBAL_RE = /\p{L}/gu;
-
 export interface ScanBlocksOptions {
   targetLang?: string;
   root?: ParentNode;
+  includeUiLabels?: boolean;
+  uiLabelMode?: UiLabelTranslateMode;
 }
 
 export interface TranslatableBlock {
@@ -164,6 +201,8 @@ export interface TranslatableBlock {
   region: 'main' | 'secondary';
   plainText: string;
   hash: string;
+  layoutKind?: BlockLayoutKind;
+  isRailTab?: boolean;
 }
 
 /**
@@ -202,39 +241,47 @@ const BLOCK_LIKE_DISPLAY_VALUES = new Set([
 const BLOCK_DISPLAY_CLASS_RE =
   /(?:^|\s)(?:block|flex|grid|line-clamp-\d+)(?:\s|$)/;
 
-const INLINE_PROSE_LEAF_ANCESTOR_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, figcaption';
-
-function isBlockRenderedSpan(spanEl: Element, doc: Document): boolean {
+function isBlockRenderedSpan(
+  spanEl: Element,
+  doc: Document,
+  hasStylesheets = true,
+  precomputedText?: string,
+  catalogMemo?: CatalogScanMemo,
+): boolean {
   // 语义段落/标题（<p>, <h1>..<h6>, <figcaption>）内部的 <span>（如 float:left 首字下沉 <span class="dropcap">W</span> 或行内徽标）永远属于所属段落本身，不能拆成独立块
-  if (spanEl.closest?.(INLINE_PROSE_LEAF_ANCESTOR_SELECTOR)) {
+  if (hasProseLeafAncestor(spanEl, catalogMemo)) {
     return false;
   }
-  const textSample = (spanEl.textContent ?? '').trim();
+  const textSample = precomputedText ?? (spanEl.textContent ?? '').trim();
   if (textSample.length <= 2) {
     return false;
   }
 
-  const styleAttr = spanEl.getAttribute?.('style') ?? '';
-  const inlineFloat =
-    (spanEl as HTMLElement).style?.cssFloat?.toLowerCase?.() ||
-    parseInlineStyleProp(styleAttr, 'float');
-  if (inlineFloat === 'left' || inlineFloat === 'right') {
-    return false;
+  if (typeof spanEl.hasAttributes !== 'function' || spanEl.hasAttributes()) {
+    const styleAttr = spanEl.getAttribute?.('style') ?? '';
+    if (styleAttr) {
+      const lowStyle = styleAttr.toLowerCase();
+      if (lowStyle.includes('float')) {
+        const inlineFloat = parseInlineStyleProp(lowStyle, 'float');
+        if (inlineFloat === 'left' || inlineFloat === 'right') {
+          return false;
+        }
+      }
+      if (lowStyle.includes('display')) {
+        const inlineDisplay = parseInlineStyleProp(lowStyle, 'display');
+        if (inlineDisplay && BLOCK_LIKE_DISPLAY_VALUES.has(inlineDisplay)) {
+          return true;
+        }
+      }
+    }
+
+    const cls = spanEl.getAttribute?.('class') ?? '';
+    if (cls && BLOCK_DISPLAY_CLASS_RE.test(cls)) {
+      return true;
+    }
   }
 
-  const inlineDisplay =
-    (spanEl as HTMLElement).style?.display?.toLowerCase?.() ||
-    parseInlineStyleProp(styleAttr, 'display');
-  if (inlineDisplay && BLOCK_LIKE_DISPLAY_VALUES.has(inlineDisplay)) {
-    return true;
-  }
-
-  const cls = spanEl.getAttribute?.('class') ?? '';
-  if (cls && BLOCK_DISPLAY_CLASS_RE.test(cls)) {
-    return true;
-  }
-
-  const view = doc.defaultView;
+  const view = hasStylesheets ? doc.defaultView : null;
   if (view && typeof view.getComputedStyle === 'function') {
     try {
       const cs = view.getComputedStyle(spanEl);
@@ -253,7 +300,10 @@ function isBlockRenderedSpan(spanEl: Element, doc: Document): boolean {
   const parent = spanEl.parentElement;
   if (parent) {
     const pTag = parent.tagName?.toLowerCase() ?? '';
-    const pRole = parent.getAttribute?.('role')?.trim().toLowerCase() ?? '';
+    const pRole =
+      typeof parent.hasAttributes !== 'function' || parent.hasAttributes()
+        ? (parent.getAttribute?.('role')?.trim().toLowerCase() ?? '')
+        : '';
     if (
       pTag === 'button' ||
       pTag === 'label' ||
@@ -261,11 +311,13 @@ function isBlockRenderedSpan(spanEl: Element, doc: Document): boolean {
       pRole === 'option' ||
       pRole === 'button'
     ) {
-      const childElements = Array.from(parent.children).filter(
-        (c) => !EXCLUDED_ANCESTOR_TAGS.has(c.tagName?.toLowerCase() ?? ''),
-      );
-      if (childElements.length >= 2) {
-        return true;
+      let validChildren = 0;
+      for (let ch = parent.firstElementChild; ch; ch = ch.nextElementSibling) {
+        const ct = ch.tagName?.toLowerCase() ?? '';
+        if (!HARD_EXCLUDED_ANCESTOR_TAGS.has(ct) && !CHROME_EXCLUDED_ANCESTOR_TAGS.has(ct)) {
+          validChildren += 1;
+          if (validChildren >= 2) return true;
+        }
       }
     }
   }
@@ -278,229 +330,234 @@ function isBlockRenderedSpan(spanEl: Element, doc: Document): boolean {
  * - 紧凑动作控件：总可读文本较短且不含段落语义子块，跳过不翻译，避免撑破固定高度按钮；
  * - 富内容交互卡片：包含完整介绍句（>= 36 字符，或 CJK >= 18 字）或内含 <p>/<h1-h6> 描述，允许对其内部文本块正常生成译文。
  */
+const SEMANTIC_PROSE_CHILD_TAGS = new Set([
+  'p',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'blockquote',
+  'li',
+]);
+
+function hasSemanticProseDescendant(el: Element, depth = 0): boolean {
+  if (depth > 4 || el.firstElementChild === null) return false;
+  for (let ch: Element | null = el.firstElementChild; ch; ch = ch.nextElementSibling) {
+    if (SEMANTIC_PROSE_CHILD_TAGS.has(ch.tagName?.toLowerCase() ?? '')) return true;
+    if (depth < 4 && ch.firstElementChild && hasSemanticProseDescendant(ch, depth + 1)) return true;
+  }
+  return false;
+}
+
 function isRichInteractiveCard(
   el: Element,
   richInteractiveMemo: WeakMap<Element, boolean>,
+  anyCfOwnInDoc = true,
+  atomicMemo?: WeakMap<Element, boolean>,
 ): boolean {
   const cached = richInteractiveMemo.get(el);
   if (cached !== undefined) return cached;
 
-  const prose = extractTranslatableProseText(el);
+  const prose = extractTranslatableProseText(el, anyCfOwnInDoc, atomicMemo);
   const minLen = isCjkDominant(prose) ? 18 : 36;
   let isRich = prose.length >= minLen;
 
-  if (!isRich && prose.length >= 22) {
-    const hasSemanticProseChild = Boolean(
-      el.querySelector?.('p, h1, h2, h3, h4, h5, h6, blockquote, li'),
-    );
-    if (hasSemanticProseChild) {
-      isRich = true;
-    }
+  if (!isRich && prose.length >= 22 && hasSemanticProseDescendant(el)) {
+    isRich = true;
   }
 
   richInteractiveMemo.set(el, isRich);
   return isRich;
 }
 
-function getParentOrShadowHost(el: Element | null): Element | null {
-  if (!el) return null;
-  if (el.parentElement) return el.parentElement;
-  const root = typeof el.getRootNode === 'function' ? el.getRootNode() : null;
-  if (root && (root as ShadowRoot).host && (root as ShadowRoot).host.nodeType === ELEMENT_NODE) {
-    return (root as ShadowRoot).host;
+function isHardNodeSelfExcluded(
+  curr: Element,
+  isTarget: boolean,
+  anyCfOwnInDoc = true,
+): boolean {
+  const tag = curr.tagName?.toLowerCase() ?? '';
+  if (HARD_EXCLUDED_ANCESTOR_TAGS.has(tag)) {
+    if (tag === 'iframe' && !isTarget) return false;
+    return true;
   }
-  const ownerWin = el.ownerDocument?.defaultView;
-  try {
-    const frameEl = ownerWin?.frameElement;
-    if (frameEl && frameEl.nodeType === ELEMENT_NODE) {
-      return frameEl;
+  if (tag === 'option') {
+    let p = curr.parentElement;
+    while (p) {
+      const pt = p.tagName?.toLowerCase() ?? '';
+      if (pt === 'select' || pt === 'datalist') return true;
+      p = p.parentElement;
     }
-  } catch {
-    // Cross-origin frame boundary — safe to stop ancestor walk here
   }
-  return null;
-}
+  const names = getFastAttrNames(curr);
+  if (names.length === 0) return false;
+  if (anyCfOwnInDoc && isContextFlowOwnElement(curr)) return true;
 
-/**
- * 递归收集文档内所有开放的第三方 ShadowRoot（如 FT.com Coral v7+ 评论流 `#coral-shadow-container.shadowRoot`），
- * 严格跳过 ContextFlow 自身挂载的 UI 节点。
- */
-export function collectOpenShadowRoots(root?: ParentNode | null): ShadowRoot[] {
-  if (!root || typeof root.querySelectorAll !== 'function') return [];
-  const found: ShadowRoot[] = [];
-  const seen = new Set<ShadowRoot>();
-
-  const visitRoot = (parent: ParentNode): void => {
-    const allEls = parent.querySelectorAll('*');
-    for (let i = 0; i < allEls.length; i++) {
-      const el = allEls[i];
-      if (isContextFlowOwnElement(el)) continue;
-      const sr = (el as HTMLElement).shadowRoot;
-      if (sr && !seen.has(sr)) {
-        seen.add(sr);
-        found.push(sr);
-        visitRoot(sr);
-      }
-      if (el.tagName?.toLowerCase() === 'iframe') {
-        try {
-          const iframeEl = el as HTMLIFrameElement;
-          const subWin = iframeEl.contentWindow as
-            | (Window & { __CONTEXTFLOW_WEB_MOUNTED__?: boolean })
-            | null;
-          const subDoc = iframeEl.contentDocument;
-          if (subDoc?.body && !subWin?.__CONTEXTFLOW_WEB_MOUNTED__) {
-            visitRoot(subDoc);
-          }
-        } catch {
-          // Cross-origin iframe is handled by its own content-script instance
+  for (let i = 0; i < names.length; i++) {
+    const n = names[i];
+    if (n === 'class') {
+      const cls = getFastClassName(curr);
+      if (cls && EXCLUDED_CLASS_RE.test(cls)) return true;
+    } else if (n === 'data-no-translate') {
+      return true;
+    } else if (n === 'translate') {
+      if (curr.getAttribute?.('translate')?.trim().toLowerCase() === 'no') return true;
+    } else if (n === 'contenteditable') {
+      const ce = curr.getAttribute?.('contenteditable')?.trim().toLowerCase();
+      if (ce === 'true' || ce === '') return true;
+    } else if (n === 'aria-label') {
+      const ariaLabel = curr.getAttribute?.('aria-label');
+      if (ariaLabel) {
+        const lowAria = ariaLabel.toLowerCase();
+        if (
+          lowAria.includes('hide comment') ||
+          lowAria.includes('expand comment') ||
+          lowAria.includes('collapse comment')
+        ) {
+          return true;
         }
       }
     }
-  };
-
-  if (
-    typeof (root as ShadowRoot).host === 'object' &&
-    (root as ShadowRoot).host !== null &&
-    !isContextFlowOwnElement((root as ShadowRoot).host)
-  ) {
-    seen.add(root as ShadowRoot);
   }
-  visitRoot(root);
-  return found;
+  return false;
 }
 
-/**
- * 收集开放 ShadowRoot 以及尚未独立挂载内容脚本的同源 / `about:blank` 门户 `<iframe>` 文档（如 Coral `IframeEncapsulation` React Portal）。
- */
-export function collectAccessibleSubroots(root?: ParentNode | null): Array<ShadowRoot | Document> {
-  if (!root || typeof root.querySelectorAll !== 'function') return [];
-  const found: Array<ShadowRoot | Document> = [];
-  const seen = new Set<ParentNode>();
-
-  const visitRoot = (parent: ParentNode): void => {
-    const allEls = parent.querySelectorAll('*');
-    for (let i = 0; i < allEls.length; i++) {
-      const el = allEls[i];
-      if (isContextFlowOwnElement(el)) continue;
-      const sr = (el as HTMLElement).shadowRoot;
-      if (sr && !seen.has(sr)) {
-        seen.add(sr);
-        found.push(sr);
-        visitRoot(sr);
-      }
-      if (el.tagName?.toLowerCase() === 'iframe') {
-        try {
-          const iframeEl = el as HTMLIFrameElement;
-          const subWin = iframeEl.contentWindow as
-            | (Window & { __CONTEXTFLOW_WEB_MOUNTED__?: boolean })
-            | null;
-          const subDoc = iframeEl.contentDocument;
-          if (subDoc?.body && !seen.has(subDoc) && !subWin?.__CONTEXTFLOW_WEB_MOUNTED__) {
-            seen.add(subDoc);
-            found.push(subDoc);
-            visitRoot(subDoc);
-          }
-        } catch {
-          // Cross-origin iframe is handled by its own content-script instance
-        }
-      }
+function isChromeNodeSelfExcluded(
+  curr: Element,
+  richInteractiveMemo: WeakMap<Element, boolean>,
+  catalogMemo?: CatalogScanMemo,
+  anyCfOwnInDoc = true,
+  atomicMemo?: WeakMap<Element, boolean>,
+): boolean {
+  const tag = curr.tagName?.toLowerCase() ?? '';
+  if (CHROME_EXCLUDED_ANCESTOR_TAGS.has(tag)) {
+    return true;
+  }
+  if (tag === 'header' && isNavigationHeaderElement(curr)) {
+    return true;
+  }
+  const hasAttrs = typeof curr.hasAttributes !== 'function' || curr.hasAttributes();
+  const role = hasAttrs ? (curr.getAttribute?.('role')?.trim().toLowerCase() ?? '') : '';
+  if (role && EXCLUDED_ARIA_ROLES.has(role)) {
+    return true;
+  }
+  if (
+    tag === 'button' ||
+    tag === 'option' ||
+    (role && INTERACTIVE_ITEM_ROLES.has(role))
+  ) {
+    if (
+      !isCatalogInteractiveRowContainer(curr, catalogMemo) &&
+      !isRichInteractiveCard(curr, richInteractiveMemo, anyCfOwnInDoc, atomicMemo)
+    ) {
+      return true;
     }
+  }
+  return false;
+}
+
+function isHardExcludedSelfOrAncestor(
+  el: Element,
+  hardExcludedMemo?: WeakMap<Element, boolean>,
+  anyCfOwnInDoc = true,
+): boolean {
+  if (el.tagName?.toLowerCase() === 'iframe') return true;
+  const cached = hardExcludedMemo?.get(el);
+  if (cached !== undefined) return cached;
+
+  const checkChain = (node: Element | null): boolean => {
+    if (!node || node.nodeType !== ELEMENT_NODE) return false;
+    const hit = hardExcludedMemo?.get(node);
+    if (hit !== undefined) return hit;
+    if (isHardNodeSelfExcluded(node, false, anyCfOwnInDoc)) {
+      hardExcludedMemo?.set(node, true);
+      return true;
+    }
+    const excluded = checkChain(getParentOrShadowHost(node));
+    hardExcludedMemo?.set(node, excluded);
+    return excluded;
   };
 
-  if (
-    typeof (root as ShadowRoot).host === 'object' &&
-    (root as ShadowRoot).host !== null &&
-    !isContextFlowOwnElement((root as ShadowRoot).host)
-  ) {
-    seen.add(root as ShadowRoot);
-  }
-  visitRoot(root);
-  return found;
+  return checkChain(el);
+}
+
+function isChromeExcludedSelfOrAncestor(
+  el: Element,
+  richInteractiveMemo: WeakMap<Element, boolean>,
+  catalogMemo?: CatalogScanMemo,
+  chromeExcludedMemo?: WeakMap<Element, boolean>,
+  anyCfOwnInDoc = true,
+  atomicMemo?: WeakMap<Element, boolean>,
+): boolean {
+  const checkChain = (node: Element | null): boolean => {
+    if (!node || node.nodeType !== ELEMENT_NODE) return false;
+    const hit = chromeExcludedMemo?.get(node);
+    if (hit !== undefined) return hit;
+    if (isChromeNodeSelfExcluded(node, richInteractiveMemo, catalogMemo, anyCfOwnInDoc, atomicMemo)) {
+      chromeExcludedMemo?.set(node, true);
+      return true;
+    }
+    const excluded = checkChain(getParentOrShadowHost(node));
+    chromeExcludedMemo?.set(node, excluded);
+    return excluded;
+  };
+
+  return checkChain(el);
 }
 
 function isExcludedSelfOrAncestor(
   el: Element,
   richInteractiveMemo: WeakMap<Element, boolean>,
 ): boolean {
-  let curr: Element | null = el;
-  while (curr && curr.nodeType === ELEMENT_NODE) {
-    const tag = curr.tagName?.toLowerCase() ?? '';
-    if (EXCLUDED_ANCESTOR_TAGS.has(tag)) {
-      if (tag === 'iframe' && curr !== el) {
-        curr = getParentOrShadowHost(curr);
-        continue;
-      }
-      return true;
-    }
-    const ariaLabel = (curr.getAttribute?.('aria-label') ?? '').toLowerCase();
-    if (
-      ariaLabel.includes('hide comment') ||
-      ariaLabel.includes('expand comment') ||
-      ariaLabel.includes('collapse comment')
-    ) {
-      return true;
-    }
-    if (tag === 'option' && curr.closest?.('select, datalist')) {
-      return true;
-    }
-    if (tag === 'header' && isNavigationHeaderElement(curr)) {
-      return true;
-    }
-    if (isContextFlowOwnElement(curr)) {
-      return true;
-    }
-    const role = curr.getAttribute?.('role')?.trim().toLowerCase() ?? '';
-    if (role && EXCLUDED_ARIA_ROLES.has(role)) {
-      return true;
-    }
-    if (tag === 'button' || tag === 'option' || (role && INTERACTIVE_ITEM_ROLES.has(role))) {
-      if (!isRichInteractiveCard(curr, richInteractiveMemo)) {
-        return true;
-      }
-    }
-    const translateAttr = curr.getAttribute?.('translate')?.trim().toLowerCase();
-    if (translateAttr === 'no' || curr.hasAttribute?.('data-no-translate')) {
-      return true;
-    }
-    const ce = curr.getAttribute?.('contenteditable')?.trim().toLowerCase();
-    if (ce === 'true' || ce === '') {
-      return true;
-    }
-    for (const cls of EXCLUDED_CLASS_NAMES) {
-      if (hasClassName(curr, cls)) {
-        return true;
-      }
-    }
-    curr = getParentOrShadowHost(curr);
-  }
-  return false;
+  return (
+    isHardExcludedSelfOrAncestor(el) ||
+    isChromeExcludedSelfOrAncestor(el, richInteractiveMemo)
+  );
 }
 
-function detectBlockRegion(el: Element): 'main' | 'secondary' {
-  let curr: Element | null = getParentOrShadowHost(el);
-  while (curr && curr.nodeType === ELEMENT_NODE) {
+function detectBlockRegion(
+  el: Element,
+  regionMemo?: WeakMap<Element, 'main' | 'secondary'>,
+): 'main' | 'secondary' {
+  const check = (curr: Element | null): 'main' | 'secondary' => {
+    if (!curr || curr.nodeType !== ELEMENT_NODE) return 'main';
+    const hit = regionMemo?.get(curr);
+    if (hit !== undefined) return hit;
     const tag = curr.tagName?.toLowerCase() ?? '';
+    let res: 'main' | 'secondary';
     if (SECONDARY_REGION_TAGS.has(tag)) {
-      return 'secondary';
+      res = 'secondary';
+    } else if (
+      MAIN_REGION_TAGS.has(tag) ||
+      ((typeof curr.hasAttributes !== 'function' || curr.hasAttributes()) &&
+        curr.getAttribute?.('role')?.toLowerCase() === 'main')
+    ) {
+      res = 'main';
+    } else {
+      res = check(getParentOrShadowHost(curr));
     }
-    if (MAIN_REGION_TAGS.has(tag) || curr.getAttribute?.('role')?.toLowerCase() === 'main') {
-      return 'main';
-    }
-    curr = getParentOrShadowHost(curr);
-  }
-  return 'main';
+    regionMemo?.set(curr, res);
+    return res;
+  };
+  return check(getParentOrShadowHost(el));
 }
 
-function hasDisqualifyingNestedBlocks(blockEl: Element, doc: Document): boolean {
-  const isTweetLeaf = blockEl.getAttribute?.('data-testid') === 'tweetText';
+function hasDisqualifyingNestedBlocks(
+  blockEl: Element,
+  doc: Document,
+  hasStylesheets = true,
+  anyCfOwnInDoc = true,
+  atomicMemo?: WeakMap<Element, boolean>,
+): boolean {
+  if (blockEl.firstElementChild === null) return false;
+  const isTweetLeaf =
+    (typeof blockEl.hasAttributes !== 'function' || blockEl.hasAttributes()) &&
+    blockEl.getAttribute?.('data-testid') === 'tweetText';
 
   const walk = (parent: Element): boolean => {
-    if (!parent.childNodes) return false;
-    for (let i = 0; i < parent.childNodes.length; i++) {
-      const child = parent.childNodes[i];
-      if (!child || child.nodeType !== ELEMENT_NODE) continue;
-      const childEl = child as Element;
-      if (isContextFlowOwnElement(childEl) || isAtomicInlineElement(childEl)) {
+    for (let childEl = parent.firstElementChild; childEl; childEl = childEl.nextElementSibling) {
+      if ((anyCfOwnInDoc && isContextFlowOwnElement(childEl)) || isAtomicInlineElement(childEl, atomicMemo)) {
         continue;
       }
       const tag = childEl.tagName?.toLowerCase() ?? '';
@@ -515,13 +572,16 @@ function hasDisqualifyingNestedBlocks(blockEl: Element, doc: Document): boolean 
         }
         return true;
       }
-      if (tag === 'span' && isBlockRenderedSpan(childEl, doc)) {
+      if (tag === 'span' && isBlockRenderedSpan(childEl, doc, hasStylesheets)) {
         return true;
       }
-      if (childEl.getAttribute?.('data-testid') === 'tweetText') {
+      if (
+        (typeof childEl.hasAttributes !== 'function' || childEl.hasAttributes()) &&
+        childEl.getAttribute?.('data-testid') === 'tweetText'
+      ) {
         return true;
       }
-      if (walk(childEl)) {
+      if (childEl.firstElementChild && walk(childEl)) {
         return true;
       }
     }
@@ -531,14 +591,18 @@ function hasDisqualifyingNestedBlocks(blockEl: Element, doc: Document): boolean 
   return walk(blockEl);
 }
 
-export function extractTranslatableProseText(blockEl: Element): string {
+export function extractTranslatableProseText(
+  blockEl: Element,
+  anyCfOwnInDoc = true,
+  atomicMemo?: WeakMap<Element, boolean>,
+): string {
+  if (blockEl.firstElementChild === null) {
+    return (blockEl.textContent ?? '').replace(/\s+/g, ' ').trim();
+  }
   const parts: string[] = [];
 
   const walk = (node: Node): void => {
-    if (!node.childNodes) return;
-    for (let i = 0; i < node.childNodes.length; i++) {
-      const child = node.childNodes[i];
-      if (!child) continue;
+    for (let child = node.firstChild; child; child = child.nextSibling) {
       if (child.nodeType === TEXT_NODE) {
         const val = child.nodeValue ?? '';
         if (val) parts.push(val);
@@ -546,7 +610,7 @@ export function extractTranslatableProseText(blockEl: Element): string {
       }
       if (child.nodeType !== ELEMENT_NODE) continue;
       const childEl = child as Element;
-      if (isContextFlowOwnElement(childEl)) continue;
+      if (anyCfOwnInDoc && isContextFlowOwnElement(childEl)) continue;
       const tag = childEl.tagName?.toLowerCase() ?? '';
       if (tag === 'script' || tag === 'style' || tag === 'noscript' || tag === 'template') {
         continue;
@@ -555,7 +619,7 @@ export function extractTranslatableProseText(blockEl: Element): string {
         parts.push(' ');
         continue;
       }
-      if (isAtomicInlineElement(childEl)) {
+      if (isAtomicInlineElement(childEl, atomicMemo)) {
         continue;
       }
       walk(childEl);
@@ -564,215 +628,6 @@ export function extractTranslatableProseText(blockEl: Element): string {
 
   walk(blockEl);
   return parts.join('').replace(/\s+/g, ' ').trim();
-}
-
-function parseInlineStyleProp(styleAttr: string, propName: string): string {
-  if (!styleAttr) return '';
-  const re = new RegExp(`(?:^|;)\\s*${propName}\\s*:\\s*([^;]+)`, 'i');
-  const m = re.exec(styleAttr);
-  return m ? m[1].trim().toLowerCase() : '';
-}
-
-function isZeroPxValue(val: string): boolean {
-  const cleaned = val.replace(/!important/gi, '').trim();
-  return cleaned === '0' || cleaned === '0px';
-}
-
-function detectDocumentHasLayout(doc: Document, candidates: ReadonlyArray<Element>): boolean {
-  try {
-    const docElRect = doc.documentElement?.getBoundingClientRect?.();
-    if (docElRect && (docElRect.width > 0 || docElRect.height > 0)) {
-      return true;
-    }
-    const bodyRect = doc.body?.getBoundingClientRect?.();
-    if (bodyRect && (bodyRect.width > 0 || bodyRect.height > 0)) {
-      return true;
-    }
-    const probeLimit = Math.min(candidates.length, 24);
-    for (let i = 0; i < probeLimit; i++) {
-      const r = candidates[i].getBoundingClientRect?.();
-      if (r && (r.width > 0 || r.height > 0)) {
-        return true;
-      }
-    }
-  } catch {
-    // Headless DOM environment without layout geometry
-  }
-  return false;
-}
-
-function isTinyClippedPreCssBox(
-  inlineW: string,
-  inlineH: string,
-  inlineOverflow: string,
-  inlineClip: string,
-): boolean {
-  const isTinyDim = (v: string): boolean => {
-    const cleaned = v.replace(/!important/gi, '').trim();
-    return cleaned === '0' || cleaned === '0px' || cleaned === '1px';
-  };
-  if (inlineOverflow === 'hidden' && isTinyDim(inlineW) && isTinyDim(inlineH)) {
-    return true;
-  }
-  if (inlineClip && /rect\(\s*0(?:px)?[\s,]+0(?:px)?[\s,]+0(?:px)?[\s,]+0(?:px)?\s*\)/i.test(inlineClip)) {
-    return true;
-  }
-  return false;
-}
-
-function isElementVisible(el: HTMLElement, doc: Document, hasLayoutEngine: boolean): boolean {
-  let curr: HTMLElement | null = el;
-
-  while (curr && curr.nodeType === ELEMENT_NODE) {
-    if (curr.hasAttribute?.('hidden')) return false;
-    const ariaHidden = curr.getAttribute?.('aria-hidden')?.trim().toLowerCase();
-    if (ariaHidden === 'true' && curr === el) {
-      return false;
-    }
-
-    const styleAttr = curr.getAttribute?.('style') ?? '';
-    const inlineDisplay =
-      curr.style?.display?.toLowerCase?.() || parseInlineStyleProp(styleAttr, 'display');
-    if (inlineDisplay === 'none') return false;
-    const inlineVisibility =
-      curr.style?.visibility?.toLowerCase?.() || parseInlineStyleProp(styleAttr, 'visibility');
-    if (inlineVisibility === 'hidden' || inlineVisibility === 'collapse') return false;
-
-    const inlineW = curr.style?.width?.toLowerCase?.() || parseInlineStyleProp(styleAttr, 'width');
-    const inlineH =
-      curr.style?.height?.toLowerCase?.() || parseInlineStyleProp(styleAttr, 'height');
-    const inlineOverflow =
-      curr.style?.overflow?.toLowerCase?.() || parseInlineStyleProp(styleAttr, 'overflow');
-    const inlineClip =
-      curr.style?.clip?.toLowerCase?.() || parseInlineStyleProp(styleAttr, 'clip');
-
-    if (isTinyClippedPreCssBox(inlineW, inlineH, inlineOverflow, inlineClip)) {
-      return false;
-    }
-
-    if (curr === el) {
-      if (isZeroPxValue(inlineW) || isZeroPxValue(inlineH)) {
-        return false;
-      }
-    }
-
-    const view = curr.ownerDocument?.defaultView ?? doc.defaultView;
-    if (view && typeof view.getComputedStyle === 'function') {
-      try {
-        const cs = view.getComputedStyle(curr);
-        if (cs) {
-          if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') {
-            return false;
-          }
-          if (curr === el && cs.opacity === '0') {
-            return false;
-          }
-        }
-      } catch {
-        // ignore detached style query
-      }
-    }
-
-    curr = getParentOrShadowHost(curr) as HTMLElement | null;
-  }
-
-  if (hasLayoutEngine && typeof el.getBoundingClientRect === 'function') {
-    const rect = el.getBoundingClientRect();
-    if (rect.width <= 0 && rect.height <= 0) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
-function isNonProseNoise(prose: string): boolean {
-  const trimmed = prose.trim();
-  if (!trimmed) return true;
-
-  const letters = trimmed.match(UNICODE_LETTER_GLOBAL_RE);
-  if (!letters || letters.length === 0) return true;
-
-  if (letters.length < 2 && /^[\x00-\x7F]+$/.test(trimmed)) {
-    return true;
-  }
-
-  if (
-    /^(?:https?:\/\/\S+|www\.\S+|mailto:\S+|\S+@\S+\.\S+|[0-9a-f]{16,}|\/[\w./-]+)$/i.test(
-      trimmed,
-    )
-  ) {
-    return true;
-  }
-
-  if (
-    /^(?:const|let|var|function|export|import|return|class|interface|type)\s+[A-Za-z_$][\w$]*\s*[=({:;]/.test(
-      trimmed,
-    ) ||
-    (/^[{\[]/.test(trimmed) && /[}\]]$/.test(trimmed) && /[:",]/.test(trimmed))
-  ) {
-    return true;
-  }
-
-  const symbolChars = (trimmed.match(/[{}[\]();=<>/\\|*^~`$#@]/g) ?? []).length;
-  if (symbolChars >= 4 && symbolChars / trimmed.length > 0.22) {
-    return true;
-  }
-
-  return false;
-}
-
-export function computeTargetScriptDensity(text: string, targetLang: string): number {
-  const letters = text.match(UNICODE_LETTER_GLOBAL_RE);
-  if (!letters || letters.length === 0) return 0;
-  const totalLetters = letters.length;
-  const lower = (targetLang || 'zh-CN').toLowerCase();
-
-  if (lower.startsWith('zh') || lower === 'yue') {
-    const kanaCount = (text.match(KANA_GLOBAL_RE) ?? []).length;
-    if (kanaCount > 0 && kanaCount / totalLetters >= 0.05) {
-      return 0;
-    }
-    const hanCount = (text.match(HAN_GLOBAL_RE) ?? []).length;
-    return hanCount / totalLetters;
-  }
-
-  if (lower.startsWith('ja')) {
-    const kanaCount = (text.match(KANA_GLOBAL_RE) ?? []).length;
-    if (kanaCount === 0) return 0;
-    const hanCount = (text.match(HAN_GLOBAL_RE) ?? []).length;
-    return (kanaCount + hanCount) / totalLetters;
-  }
-
-  if (lower.startsWith('ko')) {
-    return (text.match(HANGUL_GLOBAL_RE) ?? []).length / totalLetters;
-  }
-
-  if (lower.startsWith('ru') || lower.startsWith('uk')) {
-    return (text.match(CYRILLIC_GLOBAL_RE) ?? []).length / totalLetters;
-  }
-
-  if (lower.startsWith('ar') || lower.startsWith('fa')) {
-    return (text.match(ARABIC_GLOBAL_RE) ?? []).length / totalLetters;
-  }
-
-  if (lower.startsWith('he') || lower.startsWith('iw')) {
-    return (text.match(HEBREW_GLOBAL_RE) ?? []).length / totalLetters;
-  }
-
-  if (lower.startsWith('th')) {
-    return (text.match(THAI_GLOBAL_RE) ?? []).length / totalLetters;
-  }
-
-  if (lower.startsWith('el')) {
-    return (text.match(GREEK_GLOBAL_RE) ?? []).length / totalLetters;
-  }
-
-  if (lower.startsWith('hi')) {
-    return (text.match(DEVANAGARI_GLOBAL_RE) ?? []).length / totalLetters;
-  }
-
-  return 0;
 }
 
 const MATH_DESCENDANT_SELECTOR = [
@@ -789,14 +644,20 @@ const MATH_DESCENDANT_SELECTOR = [
   'script[type^="math/"]',
 ].join(', ');
 
-function hasMathFormulaDescendant(el: Element): boolean {
+function hasMathFormulaDescendant(el: Element, docMayHaveMath = true): boolean {
+  if (!docMayHaveMath || el.firstElementChild === null) return false;
   if (typeof el.querySelector !== 'function') return false;
   return Boolean(el.querySelector(MATH_DESCENDANT_SELECTOR));
 }
 
-function hasFormInputDescendant(el: Element): boolean {
-  if (typeof el.querySelector !== 'function') return false;
-  return Boolean(el.querySelector('input, textarea, select'));
+function hasFormInputDescendant(el: Element, docMayHaveForms = true): boolean {
+  if (!docMayHaveForms || el.firstElementChild === null) return false;
+  for (let ch: Element | null = el.firstElementChild; ch; ch = ch.nextElementSibling) {
+    const t = ch.tagName?.toLowerCase() ?? '';
+    if (t === 'input' || t === 'textarea' || t === 'select') return true;
+    if (ch.firstElementChild && hasFormInputDescendant(ch, true)) return true;
+  }
+  return false;
 }
 
 /**
@@ -805,14 +666,19 @@ function hasFormInputDescendant(el: Element): boolean {
  *    只要不含表单输入框 `<input>`（避免误翻 `v(-π/3) = [输入框] m/s` 答题行），且含至少 2 个双字母以上自然词（或 1 个 `>= 4` 字母的指令动词如 `Evaluate` / `Simplify` / `Solve`），即判定为可译题干；
  * 2) 不含公式但以句末标点（`. ? ! : 。 ？ ！ ：`）结尾、至少包含 2 个自然词且 `>= 10` 字符的完整短句（如 `Give an exact answer.`）。
  */
-function isMathStemOrCompleteShortSentence(el: Element, prose: string): boolean {
-  if (hasFormInputDescendant(el)) return false;
+function isMathStemOrCompleteShortSentence(
+  el: Element,
+  prose: string,
+  docMayHaveMath = true,
+  docMayHaveForms = true,
+): boolean {
+  if (hasFormInputDescendant(el, docMayHaveForms)) return false;
   const trimmed = prose.trim();
   if (!trimmed || COMPACT_METADATA_NOISE_RE.test(trimmed)) return false;
 
   const words = trimmed.match(/[\p{L}]{2,}/gu) ?? [];
 
-  if (hasMathFormulaDescendant(el)) {
+  if (hasMathFormulaDescendant(el, docMayHaveMath)) {
     if (words.length >= 2) {
       return true;
     }
@@ -964,67 +830,16 @@ export function wrapOrphanInlineProseRuns(
   return createdGroups;
 }
 
-export function unwrapOrphanInlineProseRuns(root?: ParentNode | null): void {
-  if (!root || typeof root.querySelectorAll !== 'function') return;
-  const allRoots: ParentNode[] = [root, ...collectAccessibleSubroots(root)];
-  for (const r of allRoots) {
-    const groups = Array.from(r.querySelectorAll('[data-cf-prose-group="1"]'));
-    for (const group of groups) {
-      const parent = group.parentNode;
-      if (!parent) continue;
-      while (group.firstChild) {
-        parent.insertBefore(group.firstChild, group);
-      }
-      parent.removeChild(group);
-      parent.normalize();
-    }
-  }
-}
-
-const COMPACT_METADATA_NOISE_RE =
-  /^(?:\d+(?:[.,]\d+)?\s*[KMB]?\s*(?:views?|likes?|comments?|followers?|stars?|replies|points?)?|\d+\s*(?:min|mins|minute|minutes|sec|secs|hr|hrs|hour|hours|day|days|d|w|mo|yr|yrs)\b.*|.*\b(?:min\s+read|ago)\b|[vV]?\d+\.\d+(?:\.\d+)?|\$\s*\d+.*|new|live|exclusive|premium|sponsored|advertisement|ad)$/i;
-
-const UI_ACTION_NOISE_RE =
-  /^(?:sign\s*in|sign\s*up|log\s*in|log\s*out|sign\s*out|subscribe(?:\s+now)?|register|continue|submit|cancel|close|back|next|previous|skip(?:,\s*create\s+an?\s+api\s+key)?|check\s+answer|read\s+more|learn\s+more|show\s+more|load\s+more|view\s+all|see\s+all|share|save|copy\s+link|reply|report|respect|like|follow|permalink|manage\s+cookies|cookie\s+preferences|privacy(?:\s+policy)?|terms(?:\s*(?:&|and)\s*conditions)?)$/i;
-
-const AUTHOR_OR_USER_MARKER_RE =
-  /\b(?:author|byline|contributor|username|user[-_]?name|comment[-_]?author|coral-username|Comment-username|avatar)\b/i;
-
-const COMMENT_BODY_MARKER_RE =
-  /\b(?:comment[-_]?(?:body|content|text)|coral-comment-(?:content|body)|HTMLContent[-_]root|discussion[-_]?(?:body|content|text)|o-comments)\b/i;
-
-function isLikelyAuthorOrUserLabel(el: Element, trimmed: string): boolean {
-  let curr: Element | null = el;
-  for (let depth = 0; depth < 3 && curr; depth++) {
-    const rel = (curr.getAttribute?.('rel') ?? '').toLowerCase();
-    if (rel === 'author') return true;
-    const cls = curr.getAttribute?.('class') ?? '';
-    const id = curr.getAttribute?.('id') ?? '';
-    const testId = curr.getAttribute?.('data-testid') ?? '';
-    if (
-      AUTHOR_OR_USER_MARKER_RE.test(cls) ||
-      AUTHOR_OR_USER_MARKER_RE.test(id) ||
-      AUTHOR_OR_USER_MARKER_RE.test(testId)
-    ) {
-      return true;
-    }
-    if (curr.tagName?.toLowerCase() === 'a') {
-      const href = curr.getAttribute?.('href') ?? '';
-      if (/\/(?:author|byline|profile|user|people|stream)s?\//i.test(href) && trimmed.length <= 36) {
-        return true;
-      }
-    }
-    curr = getParentOrShadowHost(curr);
-  }
-  return false;
-}
-
 /**
  * 判断 `<a>` 是否为卡片/列表中的独立标题块链接（如 FT `Editor's picks` 中的 `<a class="opinion-heading-link" href="/content/...">...</a>`），
  * 而非嵌在段落句子内部的普通行内超链接（如 `<p>reshape the <a href="...">planetary commons</a>.</p>`）。
  */
-function isStandaloneBlockAnchor(aEl: Element, doc: Document): boolean {
-  if (aEl.closest?.(INLINE_PROSE_LEAF_ANCESTOR_SELECTOR)) {
+function isStandaloneBlockAnchor(
+  aEl: Element,
+  doc: Document,
+  hasStylesheets = true,
+): boolean {
+  if (hasProseLeafAncestor(aEl)) {
     return false;
   }
   const href = (aEl.getAttribute?.('href') ?? '').trim();
@@ -1035,8 +850,7 @@ function isStandaloneBlockAnchor(aEl: Element, doc: Document): boolean {
   const parent = aEl.parentElement;
   if (parent) {
     // 若父元素内除该 <a> 外还有其他裸露自然语言文本节点（如 `<div>By <a>Author</a> in London</div>`），则 <a> 仅是句内行内元素
-    for (let i = 0; i < parent.childNodes.length; i++) {
-      const sib = parent.childNodes[i];
+    for (let sib = parent.firstChild; sib; sib = sib.nextSibling) {
       if (sib === aEl) continue;
       if (sib.nodeType === TEXT_NODE && /[\p{L}\p{N}]/u.test(sib.nodeValue ?? '')) {
         return false;
@@ -1045,11 +859,11 @@ function isStandaloneBlockAnchor(aEl: Element, doc: Document): boolean {
   }
 
   const styleAttr = aEl.getAttribute?.('style') ?? '';
-  const inlineDisplay =
-    (aEl as HTMLElement).style?.display?.toLowerCase?.() ||
-    parseInlineStyleProp(styleAttr, 'display');
-  if (inlineDisplay && BLOCK_LIKE_DISPLAY_VALUES.has(inlineDisplay)) {
-    return true;
+  if (styleAttr) {
+    const inlineDisplay = parseInlineStyleProp(styleAttr, 'display');
+    if (inlineDisplay && BLOCK_LIKE_DISPLAY_VALUES.has(inlineDisplay)) {
+      return true;
+    }
   }
 
   const cls = aEl.getAttribute?.('class') ?? '';
@@ -1057,7 +871,7 @@ function isStandaloneBlockAnchor(aEl: Element, doc: Document): boolean {
     return true;
   }
 
-  const view = doc.defaultView;
+  const view = hasStylesheets ? doc.defaultView : null;
   if (view && typeof view.getComputedStyle === 'function') {
     try {
       const cs = view.getComputedStyle(aEl);
@@ -1080,8 +894,9 @@ function isStandaloneBlockAnchor(aEl: Element, doc: Document): boolean {
       pTag === 'section'
     ) {
       let hasBlockSibling = false;
-      for (let i = 0; i < parent.children.length; i++) {
-        const ch = parent.children[i];
+      let childCount = 0;
+      for (let ch = parent.firstElementChild; ch; ch = ch.nextElementSibling) {
+        childCount += 1;
         if (ch === aEl) continue;
         const cTag = ch.tagName?.toLowerCase() ?? '';
         if (NESTED_BLOCK_TAGS.has(cTag)) {
@@ -1089,7 +904,7 @@ function isStandaloneBlockAnchor(aEl: Element, doc: Document): boolean {
           break;
         }
       }
-      if (hasBlockSibling || parent.children.length === 1) {
+      if (hasBlockSibling || childCount === 1) {
         return true;
       }
     }
@@ -1105,47 +920,83 @@ function isStandaloneBlockAnchor(aEl: Element, doc: Document): boolean {
  *    包含有效文章链接、非作者署名/非导航操作按钮、且具备 `>= 3` 个词元（其中至少 2 个双字母以上自然词）及 `>= 14` 字符；
  * 2) 评论区正文短句（如 Coral 评论流 `.coral-comment-body` 中不带句号的简短读者评论）。
  */
-function isEditorialHeadlineOrCommentBlock(el: Element, prose: string): boolean {
-  if (hasFormInputDescendant(el)) return false;
+function isEditorialHeadlineOrCommentBlock(
+  el: Element,
+  prose: string,
+  docMayHaveForms = true,
+  anyLinkInDoc = true,
+  anyCommentInDoc = true,
+  authorSelfMemo?: WeakMap<Element, boolean>,
+): boolean {
+  if (hasFormInputDescendant(el, docMayHaveForms)) return false;
   const trimmed = prose.trim();
   if (!trimmed) return false;
+  const selfTag = el.tagName?.toLowerCase() ?? '';
+  if (!anyCommentInDoc && (!anyLinkInDoc || (selfTag !== 'a' && el.firstElementChild === null))) {
+    return false;
+  }
   if (COMPACT_METADATA_NOISE_RE.test(trimmed) || UI_ACTION_NOISE_RE.test(trimmed)) {
     return false;
   }
-  if (isLikelyAuthorOrUserLabel(el, trimmed)) {
+  if (isLikelyAuthorOrUserLabel(el, trimmed, authorSelfMemo)) {
     return false;
   }
 
-  // 检查是否处于评论正文容器内（同时跳过评论顶栏元数据行）
-  if (!el.closest?.('[class*="coral-comment-topBar"], [class*="coral-comment-actionBar"]')) {
+  if (anyCommentInDoc) {
+    let insideCoralBar = false;
+    let insideCommentBody = false;
     let curr: Element | null = el;
-    for (let depth = 0; depth < 5 && curr; depth++) {
+    for (let depth = 0; depth < 6 && curr; depth++) {
       const cls = curr.getAttribute?.('class') ?? '';
-      const id = curr.getAttribute?.('id') ?? '';
-      const testId = curr.getAttribute?.('data-testid') ?? '';
-      if (
-        COMMENT_BODY_MARKER_RE.test(cls) ||
-        COMMENT_BODY_MARKER_RE.test(id) ||
-        COMMENT_BODY_MARKER_RE.test(testId)
-      ) {
-        const alphaWords = trimmed.match(/[\p{L}]{2,}/gu) ?? [];
-        if (alphaWords.length >= 2 && trimmed.length >= 8) return true;
-        if (isCjkDominant(trimmed) && trimmed.length >= 4) return true;
+      if (cls.includes('coral-comment-topBar') || cls.includes('coral-comment-actionBar')) {
+        insideCoralBar = true;
         break;
+      }
+      if (!insideCommentBody && depth < 5) {
+        const id = curr.getAttribute?.('id') ?? '';
+        const testId = curr.getAttribute?.('data-testid') ?? '';
+        if (
+          COMMENT_BODY_MARKER_RE.test(cls) ||
+          COMMENT_BODY_MARKER_RE.test(id) ||
+          COMMENT_BODY_MARKER_RE.test(testId)
+        ) {
+          insideCommentBody = true;
+        }
       }
       curr = getParentOrShadowHost(curr);
     }
+    if (insideCommentBody && !insideCoralBar) {
+      const alphaWords = trimmed.match(/[\p{L}]{2,}/gu) ?? [];
+      if (alphaWords.length >= 2 && trimmed.length >= 8) return true;
+      if (isCjkDominant(trimmed) && trimmed.length >= 4) return true;
+    }
   }
 
-  // 检查是否为独立文章标题链接块（自身为 <a> 或主干由单个 <a href> 承载）
-  const selfTag = el.tagName?.toLowerCase() ?? '';
+  if (!anyLinkInDoc) return false;
+
+  // 检查是否为独立文章标题链接块（自身为 <a> 或主干由单个 <a href> 承载，零 querySelectorAll 解析）
   let primaryAnchor: Element | null = selfTag === 'a' ? el : null;
-  if (!primaryAnchor && typeof el.querySelectorAll === 'function') {
-    const anchors = el.querySelectorAll('a[href]');
-    if (anchors.length === 1) {
-      const aProse = extractTranslatableProseText(anchors[0]);
+  if (!primaryAnchor && el.firstElementChild !== null) {
+    let foundAnchor: Element | null = null;
+    let anchorCount = 0;
+    const findAnchors = (node: Element): void => {
+      for (let ch = node.firstElementChild; ch; ch = ch.nextElementSibling) {
+        if (ch.tagName?.toLowerCase() === 'a' && ch.hasAttribute?.('href')) {
+          anchorCount += 1;
+          if (anchorCount === 1) foundAnchor = ch;
+          else return;
+        }
+        if (ch.firstElementChild) {
+          findAnchors(ch);
+          if (anchorCount > 1) return;
+        }
+      }
+    };
+    findAnchors(el);
+    if (anchorCount === 1 && foundAnchor) {
+      const aProse = extractTranslatableProseText(foundAnchor);
       if (aProse.length >= trimmed.length * 0.75) {
-        primaryAnchor = anchors[0];
+        primaryAnchor = foundAnchor;
       }
     }
   }
@@ -1153,7 +1004,7 @@ function isEditorialHeadlineOrCommentBlock(el: Element, prose: string): boolean 
   if (primaryAnchor) {
     const href = (primaryAnchor.getAttribute?.('href') ?? '').trim();
     if (href && href !== '#' && !/^javascript:/i.test(href)) {
-      if (isLikelyAuthorOrUserLabel(primaryAnchor, trimmed)) {
+      if (isLikelyAuthorOrUserLabel(primaryAnchor, trimmed, authorSelfMemo)) {
         return false;
       }
       const tokens = trimmed.match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -1182,17 +1033,33 @@ const CARD_NON_CONTAINER_TAGS = new Set([
   'ol',
 ]);
 
+const CARD_NON_CONTAINER_ROLES = new Set([
+  'application',
+  'main',
+  'listbox',
+  'list',
+  'grid',
+  'tablist',
+]);
+
 /**
  * 识别有界卡片/专题模块内的短标题与栏目导语（例如 `<div>Speech-to-text</div>`、FT `<div class="o-teaser__meta">Visual investigation</div>`、`Editor's picks`）：
  * 当它的父容器是包含 `2..8` 个子元素的有界卡片或侧栏模块（总文本 `<= 750` 字符），且容器内存在配套标题或描述文本时，
  * 允许该栏目名/短标题一并翻译，同时严格排除作者署名、`5 min read`、`NEW`、`Sign in` 等元信息与操作按钮。
  */
-function isBoundedCardHeadingSibling(el: Element, prose: string): boolean {
+function isBoundedCardHeadingSibling(
+  el: Element,
+  prose: string,
+  cardBoxMemo?: WeakMap<Element, BoundedProseInfo>,
+  authorSelfMemo?: WeakMap<Element, boolean>,
+  anyCfOwnInDoc = true,
+  atomicMemo?: WeakMap<Element, boolean>,
+): boolean {
   const trimmed = prose.trim();
   if (trimmed.length < 4 || trimmed.length > 40) return false;
   if (COMPACT_METADATA_NOISE_RE.test(trimmed) || UI_ACTION_NOISE_RE.test(trimmed)) return false;
   if (!/^[\p{L}]/u.test(trimmed)) return false;
-  if (isLikelyAuthorOrUserLabel(el, trimmed)) return false;
+  if (isLikelyAuthorOrUserLabel(el, trimmed, authorSelfMemo)) return false;
 
   // 过滤无链接、无卡片标题特征的纯双词人名（避免误翻未标注 author class 的两词署名）
   const plainTokens = trimmed.split(/\s+/);
@@ -1200,7 +1067,7 @@ function isBoundedCardHeadingSibling(el: Element, prose: string): boolean {
     plainTokens.length === 2 &&
     /^[A-Z][a-z]+$/.test(plainTokens[0]) &&
     /^[A-Z][a-z]+$/.test(plainTokens[1]) &&
-    el.closest?.('[class*="byline"], [class*="author"], [class*="profile"]')
+    hasBylineClassAncestor(el)
   ) {
     return false;
   }
@@ -1211,12 +1078,18 @@ function isBoundedCardHeadingSibling(el: Element, prose: string): boolean {
     if (CARD_NON_CONTAINER_TAGS.has(boxTag)) {
       return false;
     }
-    const childCount = cardBox.children ? cardBox.children.length : 0;
-    if (childCount >= 2 && childCount <= 8) {
-      const boxProse = extractTranslatableProseText(cardBox);
-      const minDescLen = isCjkDominant(boxProse) ? 14 : 24;
-      if (boxProse.length >= minDescLen && boxProse.length <= 750) {
-        if (boxProse.length - trimmed.length >= (isCjkDominant(boxProse) ? 8 : 14)) {
+    const boxRole =
+      typeof cardBox.hasAttributes !== 'function' || cardBox.hasAttributes()
+        ? (cardBox.getAttribute?.('role')?.trim().toLowerCase() ?? '')
+        : '';
+    if (boxRole && CARD_NON_CONTAINER_ROLES.has(boxRole)) {
+      return false;
+    }
+    if (hasBoundedChildCount(cardBox, 2, 8)) {
+      const boxInfo = getBoundedProseInfo(cardBox, cardBoxMemo, 760, anyCfOwnInDoc, atomicMemo);
+      const minDescLen = boxInfo.cjk ? 14 : 24;
+      if (boxInfo.len >= minDescLen && boxInfo.len <= 750) {
+        if (boxInfo.len - trimmed.length >= (boxInfo.cjk ? 8 : 14)) {
           return true;
         }
       }
@@ -1227,11 +1100,342 @@ function isBoundedCardHeadingSibling(el: Element, prose: string): boolean {
   return false;
 }
 
+interface SharedScanContext {
+  rawNodes: Element[];
+  hasLayoutEngine: boolean;
+  hasStylesheets: boolean;
+  anyMathInDoc: boolean;
+  anyFormInputInDoc: boolean;
+  anyArticleInDoc: boolean;
+  anyLinkInDoc: boolean;
+  anyCommentInDoc: boolean;
+  anyCfOwnInDoc: boolean;
+  richInteractiveMemo: WeakMap<Element, boolean>;
+  ancestorVisMemo: WeakMap<Element, boolean>;
+  cardBoxMemo: WeakMap<Element, BoundedProseInfo>;
+  authorSelfMemo: WeakMap<Element, boolean>;
+  atomicMemo: WeakMap<Element, boolean>;
+  regionMemo: WeakMap<Element, 'main' | 'secondary'>;
+  catalogMemo: CatalogScanMemo;
+}
+
+function createSharedScanContext(doc: Document, searchRoot: ParentNode): SharedScanContext {
+  const inv = collectDomScanInventory(doc, searchRoot);
+  return {
+    rawNodes: inv.rawNodes,
+    hasLayoutEngine: detectDocumentHasLayout(doc, inv.rawNodes),
+    hasStylesheets: inv.hasStylesheets,
+    anyMathInDoc: inv.anyMathInDoc,
+    anyFormInputInDoc: inv.anyFormInputInDoc,
+    anyArticleInDoc: inv.anyArticleInDoc,
+    anyLinkInDoc: inv.anyLinkInDoc,
+    anyCommentInDoc: inv.anyCommentInDoc,
+    anyCfOwnInDoc: inv.anyCfOwnInDoc,
+    richInteractiveMemo: new WeakMap<Element, boolean>(),
+    ancestorVisMemo: new WeakMap<Element, boolean>(),
+    cardBoxMemo: new WeakMap<Element, BoundedProseInfo>(),
+    authorSelfMemo: new WeakMap<Element, boolean>(),
+    atomicMemo: new WeakMap<Element, boolean>(),
+    regionMemo: new WeakMap<Element, 'main' | 'secondary'>(),
+    catalogMemo: createCatalogScanMemo(inv.anyCfOwnInDoc),
+  };
+}
+
+type UnifiedScanMode = 'base' | 'ui' | 'auto';
+
+interface RawUnifiedCandidate {
+  element: HTMLElement;
+  tagName: string;
+  region: 'main' | 'secondary';
+  plainText: string;
+  hash: string;
+  inBase: boolean;
+  inUi: boolean;
+  baseLayoutKind: BlockLayoutKind;
+  uiLayoutKind: BlockLayoutKind;
+}
+
+function scanBlocksUnified(
+  doc: Document,
+  ctx: SharedScanContext,
+  targetLang: string,
+  mode: UnifiedScanMode,
+  searchRoot: ParentNode,
+): TranslatableBlock[] {
+  const {
+    rawNodes,
+    hasLayoutEngine,
+    hasStylesheets,
+    anyMathInDoc,
+    anyFormInputInDoc,
+    anyLinkInDoc,
+    anyCommentInDoc,
+    anyCfOwnInDoc,
+    richInteractiveMemo,
+    ancestorVisMemo,
+    cardBoxMemo,
+    authorSelfMemo,
+    atomicMemo,
+    regionMemo,
+    catalogMemo,
+  } = ctx;
+  if (rawNodes.length === 0) return [];
+
+  const catalogGuards = {
+    isUiActionNoise: (trimmed: string) => UI_ACTION_NOISE_RE.test(trimmed),
+    isCompactMetadataNoise: (trimmed: string) => COMPACT_METADATA_NOISE_RE.test(trimmed),
+    isLikelyAuthorOrUser: (el: Element, trimmed: string) =>
+      isLikelyAuthorOrUserLabel(el, trimmed, authorSelfMemo),
+  };
+
+  const candidates: RawUnifiedCandidate[] = [];
+  const hardExcludedMemo = new WeakMap<Element, boolean>();
+  const chromeExcludedMemo = new WeakMap<Element, boolean>();
+  const seenElements = new Set<Element>();
+
+  for (let i = 0; i < rawNodes.length; i++) {
+    const node = rawNodes[i];
+    if (!node || node.nodeType !== ELEMENT_NODE || seenElements.has(node)) continue;
+    seenElements.add(node);
+
+    const el = node as HTMLElement;
+    const tagName = el.tagName?.toLowerCase() ?? 'p';
+    const isChildless = el.firstElementChild === null;
+    let cachedLeafText: string | undefined;
+    const getLeafText = (): string =>
+      (cachedLeafText ??= (el.textContent ?? '').replace(/\s+/g, ' ').trim());
+
+    let inBase = mode !== 'ui';
+    let inUi = mode !== 'base';
+
+    if (tagName === 'span') {
+      const preText = isChildless ? getLeafText() : undefined;
+      if (!isBlockRenderedSpan(el, doc, hasStylesheets, preText, catalogMemo)) {
+        const spanClass = classifyUiLabelLeafSpan(el, catalogMemo, preText);
+        if (spanClass === 0) continue;
+        if (spanClass === 1) {
+          if (mode === 'base') continue;
+          inBase = false;
+        }
+      }
+    } else if (tagName === 'a') {
+      if (!isStandaloneBlockAnchor(el, doc, hasStylesheets)) {
+        inBase = false;
+        if (inUi && hasProseLeafAncestor(el, catalogMemo)) {
+          inUi = false;
+        }
+      }
+    }
+    if (!inBase && !inUi) continue;
+
+    if (!isChildless && hasDisqualifyingNestedBlocks(el, doc, hasStylesheets, anyCfOwnInDoc, atomicMemo)) continue;
+    if (isHardExcludedSelfOrAncestor(el, hardExcludedMemo, anyCfOwnInDoc)) continue;
+    if (
+      inBase &&
+      isChromeExcludedSelfOrAncestor(
+        el,
+        richInteractiveMemo,
+        catalogMemo,
+        chromeExcludedMemo,
+        anyCfOwnInDoc,
+        atomicMemo,
+      )
+    ) {
+      inBase = false;
+    }
+    if (!inBase && !inUi) continue;
+
+    if (!isElementVisible(el, doc, hasLayoutEngine, ancestorVisMemo, hasStylesheets)) continue;
+
+    const prose = isChildless ? getLeafText() : extractTranslatableProseText(el, anyCfOwnInDoc, atomicMemo);
+    if (isNonProseNoise(prose)) continue;
+
+    const requiresMinProseGate =
+      (tagName === 'div' && el.getAttribute?.('data-testid') !== 'tweetText') ||
+      tagName === 'span' ||
+      tagName === 'a' ||
+      tagName === 'label' ||
+      tagName === 'button';
+
+    let baseLayoutKind: BlockLayoutKind = 'prose';
+    let uiLayoutKind: BlockLayoutKind = 'prose';
+    if (requiresMinProseGate) {
+      const trimmed = prose.trim();
+      const minDivProseLen = isCjkDominant(prose) ? 18 : 36;
+      const isLongEnough = prose.length >= minDivProseLen;
+      const isActionNoise = UI_ACTION_NOISE_RE.test(trimmed);
+      const isMetaNoise = !isActionNoise && COMPACT_METADATA_NOISE_RE.test(trimmed);
+      const isStandardShortProse =
+        !isLongEnough &&
+        !isActionNoise &&
+        !isMetaNoise &&
+        (isEditorialHeadlineOrCommentBlock(
+          el,
+          prose,
+          anyFormInputInDoc,
+          anyLinkInDoc,
+          anyCommentInDoc,
+          authorSelfMemo,
+        ) ||
+          isBoundedCardHeadingSibling(
+            el,
+            prose,
+            cardBoxMemo,
+            authorSelfMemo,
+            anyCfOwnInDoc,
+            atomicMemo,
+          ) ||
+          isMathStemOrCompleteShortSentence(el, prose, anyMathInDoc, anyFormInputInDoc));
+      const isCatalogItem =
+        !isLongEnough &&
+        !isStandardShortProse &&
+        !isActionNoise &&
+        !isMetaNoise &&
+        isStructuredCatalogItemBlock(
+          el,
+          prose,
+          {
+            isUiActionNoise: () => isActionNoise,
+            isCompactMetadataNoise: () => isMetaNoise,
+            isLikelyAuthorOrUser: catalogGuards.isLikelyAuthorOrUser,
+          },
+          catalogMemo,
+        );
+
+      if (isLongEnough) {
+        if (
+          inBase &&
+          (isActionNoise || isLikelyAuthorOrUserLabel(el, trimmed, authorSelfMemo))
+        ) {
+          inBase = false;
+        }
+      } else if (isCatalogItem) {
+        baseLayoutKind = 'compact-item';
+        uiLayoutKind = 'compact-item';
+      } else if (!isStandardShortProse) {
+        inBase = false;
+        if (inUi && isCompactUiLabelCandidate(prose)) {
+          uiLayoutKind = 'micro-ui';
+        } else {
+          inUi = false;
+        }
+      }
+    }
+    if (!inBase && !inUi) continue;
+
+    if (
+      inUi &&
+      uiLayoutKind === 'prose' &&
+      prose.length <= 42 &&
+      (tagName === 'button' ||
+        tagName === 'a' ||
+        tagName === 'span' ||
+        tagName === 'label' ||
+        hasMicroUiControlAncestor(el))
+    ) {
+      uiLayoutKind = 'micro-ui';
+    }
+
+    const targetDensity = computeTargetScriptDensity(prose, targetLang);
+    if (targetDensity > 0.72) continue;
+
+    const region = detectBlockRegion(el, regionMemo);
+    const fullVisible = isChildless ? prose : (el.textContent ?? prose).replace(/\s+/g, ' ').trim();
+    const hash = shortHashSync(`${tagName}:${fullVisible}`, 14);
+
+    candidates.push({
+      element: el,
+      tagName,
+      region,
+      plainText: prose,
+      hash,
+      inBase,
+      inUi,
+      baseLayoutKind,
+      uiLayoutKind,
+    });
+  }
+
+  // O(K * depth) 严格叶节点去重：若外层容器与内层子块同时入围，仅保留最内层子块，杜绝重复双份译文
+  const finalizeLeafBlocks = (
+    subset: RawUnifiedCandidate[],
+    useUiKind: boolean,
+  ): TranslatableBlock[] => {
+    const candidateSet = new Set<Element>();
+    for (let i = 0; i < subset.length; i++) {
+      candidateSet.add(subset[i].element);
+    }
+    const nonLeafAncestors = new Set<Element>();
+    for (let i = 0; i < subset.length; i++) {
+      let anc = subset[i].element.parentElement;
+      while (anc) {
+        if (candidateSet.has(anc)) {
+          nonLeafAncestors.add(anc);
+        }
+        anc = anc.parentElement;
+      }
+    }
+
+    const blocks: TranslatableBlock[] = [];
+    for (let i = 0; i < subset.length; i++) {
+      const item = subset[i];
+      if (nonLeafAncestors.has(item.element)) continue;
+      const layoutKind = useUiKind ? item.uiLayoutKind : item.baseLayoutKind;
+      const isRailTab =
+        layoutKind === 'micro-ui'
+          ? detectIsNarrowVerticalRail(
+              item.element,
+              doc,
+              hasLayoutEngine,
+              item.plainText.length,
+              hasStylesheets,
+            )
+          : false;
+      blocks.push({
+        id: `b${blocks.length}`,
+        element: item.element,
+        tagName: item.tagName,
+        region: item.region,
+        plainText: item.plainText,
+        hash: item.hash,
+        layoutKind,
+        ...(isRailTab ? { isRailTab: true } : {}),
+      });
+    }
+    return blocks;
+  };
+
+  if (mode === 'ui') {
+    return finalizeLeafBlocks(candidates, true);
+  }
+  if (mode === 'base') {
+    return finalizeLeafBlocks(candidates, false);
+  }
+
+  const baseSubset: RawUnifiedCandidate[] = [];
+  for (let i = 0; i < candidates.length; i++) {
+    if (candidates[i].inBase) baseSubset.push(candidates[i]);
+  }
+  const baseBlocks = finalizeLeafBlocks(baseSubset, false);
+  if (
+    shouldAutoEnableUiLabels(doc, baseBlocks, searchRoot, {
+      anyArticleInDoc: ctx.anyArticleInDoc,
+      anyMathInDoc: ctx.anyMathInDoc,
+    })
+  ) {
+    const uiSubset: RawUnifiedCandidate[] = [];
+    for (let i = 0; i < candidates.length; i++) {
+      if (candidates[i].inUi) uiSubset.push(candidates[i]);
+    }
+    return finalizeLeafBlocks(uiSubset, true);
+  }
+  return baseBlocks;
+}
+
 /**
  * 扫描文档中的全部叶子语义可译段落（保持严格 DOM 前序顺序）。
- * 对普通叶子 `<div>` / 块级 `<span>` 要求 `>= 36` 个正文字符（或 CJK `>= 18` 字）且 0 个嵌套块元素，
- * 同时支持可点击的富内容选择卡片（`<button>` / `[role="radio"]` / `[role="option"]` / `<label>`）及其内部卡片短标题，
- * 并继续跳过 `<nav>`、`<footer>`、代码公式与短动作按钮（如 `Continue` / `Back`）。
+ * - 默认模式扫描正文、短公式题干、新闻卡片标题、评论区及多槽位目录卡片行（如插件列表），继续跳过导航与短操作按钮；
+ * - 当 `includeUiLabels: true` 或 `uiLabelMode: 'auto'` 命中 Web 应用工作台时，一并扫描侧栏选项卡、筛选标签、徽标与按钮微标签。
  */
 export function scanTranslatableBlocks(
   doc: Document,
@@ -1247,111 +1451,46 @@ export function scanTranslatableBlocks(
     return [];
   }
 
-  const allRoots: ParentNode[] = [searchRoot, ...collectAccessibleSubroots(searchRoot)];
-  const rawNodes: Element[] = [];
-  for (const r of allRoots) {
-    rawNodes.push(...Array.from(r.querySelectorAll(CANDIDATE_BLOCK_SELECTOR)));
-  }
-  if (rawNodes.length === 0) return [];
+  const ctx = createSharedScanContext(doc, searchRoot);
+  if (ctx.rawNodes.length === 0) return [];
 
-  const hasLayoutEngine = detectDocumentHasLayout(doc, rawNodes);
-  const richInteractiveMemo = new WeakMap<Element, boolean>();
-  const candidates: Array<{
-    element: HTMLElement;
-    tagName: string;
-    region: 'main' | 'secondary';
-    plainText: string;
-    hash: string;
-  }> = [];
-  const seenElements = new Set<Element>();
-
-  for (let i = 0; i < rawNodes.length; i++) {
-    const node = rawNodes[i];
-    if (!node || node.nodeType !== ELEMENT_NODE || seenElements.has(node)) continue;
-    seenElements.add(node);
-
-    const el = node as HTMLElement;
-    const tagName = el.tagName?.toLowerCase() ?? 'p';
-
-    if (tagName === 'span' && !isBlockRenderedSpan(el, doc)) {
-      continue;
-    }
-    if (tagName === 'a' && !isStandaloneBlockAnchor(el, doc)) {
-      continue;
-    }
-
-    if (isExcludedSelfOrAncestor(el, richInteractiveMemo)) continue;
-    if (hasDisqualifyingNestedBlocks(el, doc)) continue;
-    if (!isElementVisible(el, doc, hasLayoutEngine)) continue;
-
-    const prose = extractTranslatableProseText(el);
-    if (isNonProseNoise(prose)) continue;
-
-    const requiresMinProseGate =
-      (tagName === 'div' && el.getAttribute?.('data-testid') !== 'tweetText') ||
-      tagName === 'span' ||
-      tagName === 'a' ||
-      tagName === 'label' ||
-      tagName === 'button';
-
-    if (requiresMinProseGate) {
-      const minDivProseLen = isCjkDominant(prose) ? 18 : 36;
-      if (
-        prose.length < minDivProseLen &&
-        !isEditorialHeadlineOrCommentBlock(el, prose) &&
-        !isBoundedCardHeadingSibling(el, prose) &&
-        !isMathStemOrCompleteShortSentence(el, prose)
-      ) {
-        continue;
-      }
-      if (
-        prose.length >= minDivProseLen &&
-        (UI_ACTION_NOISE_RE.test(prose.trim()) || isLikelyAuthorOrUserLabel(el, prose.trim()))
-      ) {
-        continue;
-      }
-    }
-
-    const targetDensity = computeTargetScriptDensity(prose, targetLang);
-    if (targetDensity > 0.72) continue;
-
-    const region = detectBlockRegion(el);
-    const fullVisible = (el.textContent ?? prose).replace(/\s+/g, ' ').trim();
-    const hash = shortHashSync(`${tagName}:${fullVisible}`, 14);
-
-    candidates.push({
-      element: el,
-      tagName,
-      region,
-      plainText: prose,
-      hash,
-    });
+  let mode: UnifiedScanMode = 'base';
+  if (resolvedOpts.includeUiLabels !== undefined) {
+    mode = resolvedOpts.includeUiLabels ? 'ui' : 'base';
+  } else if (resolvedOpts.uiLabelMode === 'always') {
+    mode = 'ui';
+  } else if (resolvedOpts.uiLabelMode === 'auto') {
+    mode = ctx.anyArticleInDoc || ctx.anyMathInDoc ? 'base' : 'auto';
   }
 
-  // 严格叶节点去重：若外层容器与内层子块同时入围，仅保留最内层子块，杜绝重复双份译文
-  const candidateSet = new Set<Element>(candidates.map((c) => c.element));
-  const blocks: TranslatableBlock[] = [];
-  for (const item of candidates) {
-    let hasSelectedDescendant = false;
-    for (const other of candidateSet) {
-      if (other !== item.element && item.element.contains(other)) {
-        hasSelectedDescendant = true;
-        break;
-      }
-    }
-    if (hasSelectedDescendant) continue;
-    blocks.push({
-      id: `b${blocks.length}`,
-      ...item,
-    });
-  }
+  return scanBlocksUnified(doc, ctx, targetLang, mode, searchRoot);
+}
 
-  return blocks;
+/** 扫描可见 `<input placeholder>` 与 `<textarea placeholder>` 提示文案 */
+export function scanTranslatablePlaceholders(
+  doc: Document,
+  options?: { targetLang?: string; root?: ParentNode | null },
+): TranslatablePlaceholder[] {
+  const hasStylesheets = Boolean(doc.styleSheets && doc.styleSheets.length > 0);
+  const ancestorVisMemo = new WeakMap<Element, boolean>();
+  return scanTranslatablePlaceholdersWithHelpers(doc, {
+    targetLang: options?.targetLang,
+    root: options?.root,
+    collectSubroots: collectAccessibleSubroots,
+    computeTargetDensity: computeTargetScriptDensity,
+    isVisible: (el, d, hasLayout) =>
+      isElementVisible(el, d, hasLayout, ancestorVisMemo, hasStylesheets),
+    detectHasLayout: detectDocumentHasLayout,
+  });
 }
 
 export {
+  collectAccessibleSubroots,
+  collectOpenShadowRoots,
   computeNonOccludingDictCardPosition,
+  computeTargetScriptDensity,
   extractCleanSelectionText,
+  unwrapOrphanInlineProseRuns,
   type DictCardPositionResult,
   type RectBoxLike,
 } from './selection-and-layout';

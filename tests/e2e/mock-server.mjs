@@ -549,6 +549,90 @@ function renderFtCommentsDrawerPageHtml() {
 </html>`;
 }
 
+function renderFigmaToolsPanelHtml() {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Reading Studio — Design System &amp; Prototyping Tools</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #1e1e1e; color: #f5f5f5; font-size: 12px; }
+    .figma-shell { display: flex; flex-direction: column; height: 100vh; }
+    .topbar { height: 44px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; background: #2c2c2c; border-bottom: 1px solid #3f3f3f; }
+    .title-group { display: flex; align-items: center; gap: 8px; }
+    .plan-badge { display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 4px; background: rgba(56, 189, 248, 0.22); color: #93c5fd; font-size: 11px; }
+    .btn-create { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid #4b5563; background: #383838; color: #fff; font-size: 12px; cursor: pointer; }
+    .workspace-body { display: flex; flex: 1; min-height: 0; }
+    .left-rail { width: 56px; background: #2c2c2c; border-right: 1px solid #3f3f3f; padding: 10px 2px; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+    .rail-tab { width: 52px; padding: 6px 2px; border: none; border-radius: 6px; background: transparent; color: #d4d4d8; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; cursor: pointer; }
+    .rail-tab[aria-selected="true"] { background: rgba(56, 189, 248, 0.2); color: #fff; }
+    .tools-drawer { width: 320px; background: #2c2c2c; border-right: 1px solid #3f3f3f; padding: 12px; overflow-y: auto; }
+    .search-wrap { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid #38bdf8; border-radius: 6px; background: #1e1e1e; margin-bottom: 10px; }
+    .search-wrap input { flex: 1; border: none; outline: none; background: transparent; color: #f5f5f5; font-size: 12px; }
+    .filter-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+    .filter-btn { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid #444; background: #383838; color: #e5e7eb; font-size: 12px; cursor: pointer; }
+    .section-heading { font-size: 12px; font-weight: 600; color: #a1a1aa; margin: 4px 0 8px; }
+    .tools-list { display: flex; flex-direction: column; gap: 6px; }
+    .tool-row { display: flex; align-items: center; gap: 10px; height: 52px; padding: 4px 6px; border-radius: 8px; cursor: pointer; }
+    .tool-thumb { width: 40px; height: 40px; border-radius: 8px; background: #4c1d95; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+    .tool-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+    .tool-title { font-size: 13px; font-weight: 600; color: #fafafa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tool-meta { display: flex; align-items: center; gap: 4px; font-size: 11px; color: #a1a1aa; }
+    .canvas-stage { flex: 1; background: #18181b; display: flex; align-items: center; justify-content: center; }
+  </style>
+</head>
+<body>
+  <div class="figma-shell" role="application">
+    <header class="topbar" role="toolbar">
+      <div class="title-group">
+        <span id="drafts-zh">草稿</span>
+        <span class="plan-badge" id="badge-free">Free</span>
+      </div>
+      <button type="button" class="btn-create" id="btn-create">Create<svg class="chevron" width="12" height="12" viewBox="0 0 12 12"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" /></svg></button>
+    </header>
+    <div class="workspace-body">
+      <nav class="left-rail" role="tablist" aria-label="Sidebar tabs">
+        <button type="button" role="tab" class="rail-tab" id="tab-file"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="3" y="2" width="10" height="12" fill="none" stroke="currentColor" /></svg><span>File</span></button>
+        <button type="button" role="tab" class="rail-tab" id="tab-agents"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" /></svg><span>Agents</span></button>
+        <button type="button" role="tab" class="rail-tab" id="tab-assets"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" /></svg><span>Assets</span></button>
+        <button type="button" role="tab" class="rail-tab" id="tab-tools" aria-selected="true"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="2" y="4" width="12" height="9" fill="none" stroke="currentColor" /></svg><span>Tools</span></button>
+        <button type="button" role="tab" class="rail-tab" id="tab-variables"><svg width="16" height="16" viewBox="0 0 16 16"><polygon points="8,2 14,5 14,11 8,14 2,11 2,5" fill="none" stroke="currentColor" /></svg><span>Variables</span></button>
+      </nav>
+      <aside class="tools-drawer">
+        <div class="search-wrap" role="search">
+          <svg width="14" height="14" viewBox="0 0 16 16"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" /></svg>
+          <input id="search-tools" type="search" placeholder="Search all tools" />
+          <span id="chip-shortcut">⌘K</span>
+        </div>
+        <div class="filter-bar">
+          <button type="button" class="filter-btn" id="filter-source" role="combobox"><svg width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" /></svg><span>Source</span><svg class="chevron" width="10" height="10" viewBox="0 0 12 12"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" /></svg></button>
+          <button type="button" class="filter-btn" id="filter-category" role="combobox"><svg width="12" height="12" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="none" stroke="currentColor" /></svg><span>Category</span><svg class="chevron" width="10" height="10" viewBox="0 0 12 12"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" /></svg></button>
+          <span id="chip-svg">SVG</span>
+        </div>
+        <div class="section-heading" id="heading-rec">推荐</div>
+        <div class="tools-list" role="listbox">
+          <div class="tool-row" role="option" id="row-chart"><div class="tool-thumb"><svg width="18" height="18"><rect width="18" height="18" fill="#c084fc"/></svg></div><div class="tool-body"><div class="tool-title">Chart builder</div><div class="tool-meta"><svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg><span class="by-figma">By Figma</span></div></div></div>
+          <div class="tool-row" role="option" id="row-airbrush"><div class="tool-thumb"><svg width="18" height="18"><rect width="18" height="18" fill="#fb7185"/></svg></div><div class="tool-body"><div class="tool-title">Grainy airbrush</div><div class="tool-meta"><svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg><span class="by-figma">By Figma</span></div></div></div>
+          <div class="tool-row" role="option" id="row-mockup"><div class="tool-thumb"><svg width="18" height="18"><rect width="18" height="18" fill="#38bdf8"/></svg></div><div class="tool-body"><div class="tool-title">Screen Mockup</div><div class="tool-meta"><svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg><span id="count-mockup">1.1k</span></div></div></div>
+          <div class="tool-row" role="option" id="row-sticker"><div class="tool-thumb"><svg width="18" height="18"><rect width="18" height="18" fill="#f472b6"/></svg></div><div class="tool-body"><div class="tool-title">Sticker pack</div><div class="tool-meta"><svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg><span class="by-figma">By Figma</span></div></div></div>
+          <div class="tool-row" role="option" id="row-bokeh"><div class="tool-thumb"><svg width="18" height="18"><rect width="18" height="18" fill="#94a3b8"/></svg></div><div class="tool-body"><div class="tool-title">Bokeh blur</div><div class="tool-meta"><svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg><span class="by-figma">By Figma</span></div></div></div>
+          <div class="tool-row" role="option" id="row-ascii"><div class="tool-thumb"><svg width="18" height="18"><rect width="18" height="18" fill="#64748b"/></svg></div><div class="tool-body"><div class="tool-title">ASCII art generator</div><div class="tool-meta"><svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg><span class="by-figma">By Figma</span></div></div></div>
+          <div class="tool-row" role="option" id="row-pixel"><div class="tool-thumb"><svg width="18" height="18"><rect width="18" height="18" fill="#a3e635"/></svg></div><div class="tool-body"><div class="tool-title">Pixel stretch</div><div class="tool-meta"><svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg><span class="by-figma">By Figma</span></div></div></div>
+          <div class="tool-row" role="option" id="row-pattern"><div class="tool-thumb"><svg width="18" height="18"><rect width="18" height="18" fill="#2dd4bf"/></svg></div><div class="tool-body"><div class="tool-title">Pattern grid</div><div class="tool-meta"><svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg><span class="by-figma">By Figma</span></div></div></div>
+          <div class="tool-row" role="option" id="row-zh-plugin"><div class="tool-thumb"><svg width="18" height="18"><rect width="18" height="18" fill="#475569"/></svg></div><div class="tool-body"><div class="tool-title">移动应用/手机样机</div><div class="tool-meta"><svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg><span>6.5k</span></div></div></div>
+          <div class="tool-row" role="option" id="row-glyphs"><div class="tool-thumb"><svg width="18" height="18"><rect width="18" height="18" fill="#22c55e"/></svg></div><div class="tool-body"><div class="tool-title">Glyphs</div><div class="tool-meta"><svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg><span class="by-figma">By Figma</span></div></div></div>
+        </div>
+      </aside>
+      <div class="canvas-stage">
+        <canvas id="figma-canvas" width="760" height="600"></canvas>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
 // ============================================================
 // Tag-Preserving Deterministic Translation Helpers
 // ============================================================
@@ -771,6 +855,39 @@ function translateMaskedParagraph(maskedText, { targetLang = 'zh-CN', systemProm
   }
   if (/Coherent macroeconomic stewardship therefore requires independent statistical agencies/i.test(plain)) {
     return '连贯的宏观经济治理需要独立的统计机构、可信的中期财政锚点以及具备韧性的市场微观结构规则。';
+  }
+
+  // 7. Figma Web App UI Micro-Labels, Catalog Rows & Search Placeholder
+  const figmaLabelMap = {
+    free: '免费',
+    create: '创建',
+    file: '文件',
+    agents: '智能体',
+    assets: '资源',
+    tools: '工具',
+    variables: '变量',
+    source: '来源',
+    category: '分类',
+    'search all tools': '搜索全部工具',
+    'by figma': 'Figma 出品',
+    'chart builder': '图表生成器',
+    'grainy airbrush': '颗粒喷枪',
+    'screen mockup': '屏幕样机',
+    'sticker pack': '贴纸包',
+    'curved text: arc, circle & wave': '弧形文字：圆弧、圆形与波浪',
+    'bokeh blur': '散景模糊',
+    'ascii art generator': 'ASCII 字符画生成器',
+    'coolicons | 2,000+ free icons': 'coolicons | 2,000+ 免费图标',
+    'pixel stretch': '像素拉伸',
+    'pattern grid': '图案网格',
+    glyphs: '字形',
+  };
+  const plainKey = plain.toLowerCase();
+  if (figmaLabelMap[plainKey]) {
+    if (voids.length > 0) {
+      return `${figmaLabelMap[plainKey]}${voids.map((id) => `<v${id}/>`).join('')}`;
+    }
+    return figmaLabelMap[plainKey];
   }
 
   // Generic fallback preserving 100% of <xN>...</xN> and <vN/> tokens
@@ -1422,6 +1539,12 @@ export async function startMockServer() {
       if (pathname === '/ft-comments-drawer') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(renderFtCommentsDrawerPageHtml());
+        return;
+      }
+
+      if (pathname === '/figma-tools-panel') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(renderFigmaToolsPanelHtml());
         return;
       }
 

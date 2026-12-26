@@ -4,6 +4,7 @@ export * from './experts';
 export * from './router';
 export * from './dom-masker';
 export * from './block-scanner';
+export * from './ui-label-classifier';
 export * from './skeleton';
 export * from './preflight';
 export * from './translator';

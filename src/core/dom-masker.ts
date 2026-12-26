@@ -90,34 +90,63 @@ const ATOMIC_CLASS_NAMES = [
   'cm-editor',
 ];
 
+const ATOMIC_CLASS_RE =
+  /(?:^|\s)(?:notranslate|katex|katex-display|katex-mathml|katex-html|MathJax|MathJax_Display|MathJax_Preview|MathJax_SVG|MathJax_SVG_Display|MathJax_CHTML|mjx-chtml|mjx-container|mjx-math|monaco-editor|cm-editor)(?:\s|$)/;
+
+const CF_OWN_CLASS_RE = /(?:^|\s)(?:cf-web-trans|cf-word-gloss)(?:\s|$)/;
+
 export function hasClassName(el: Element, className: string): boolean {
-  if (el.classList && typeof el.classList.contains === 'function') {
-    return el.classList.contains(className);
-  }
-  const raw = el.getAttribute?.('class') ?? '';
+  const raw = el.getAttribute?.('class');
   if (!raw) return false;
+  if (raw === className) return true;
   return raw.split(/\s+/).includes(className);
+}
+
+const EMPTY_ATTR_NAMES: ReadonlyArray<string> = [];
+
+export function getFastAttrNames(el: Element): ReadonlyArray<string> {
+  if (typeof el.hasAttributes === 'function' && !el.hasAttributes()) {
+    return EMPTY_ATTR_NAMES;
+  }
+  if (typeof el.getAttributeNames === 'function') {
+    return el.getAttributeNames();
+  }
+  return listAttributeNames(el);
+}
+
+export function getFastClassName(el: Element): string {
+  const prop = (el as HTMLElement).className;
+  if (typeof prop === 'string') return prop;
+  return el.getAttribute?.('class') ?? '';
 }
 
 /** 识别 ContextFlow 自身注入的双语节点与悬浮控件，确保永不自我递归扫描 */
 export function isContextFlowOwnElement(el: Element): boolean {
-  const tag = el.tagName?.toLowerCase() ?? '';
-  if (tag === 'contextflow-web-ui') {
+  const rawTag = el.tagName;
+  if (rawTag === 'CONTEXTFLOW-WEB-UI' || rawTag === 'contextflow-web-ui') {
     return true;
   }
-  if (
-    el.hasAttribute?.('data-cf-injected') ||
-    el.hasAttribute?.('data-cf-host') ||
-    el.hasAttribute?.('data-contextflow-web') ||
-    el.hasAttribute?.('data-cf-gloss')
-  ) {
-    return true;
+  const names = getFastAttrNames(el);
+  if (names.length === 0) return false;
+  for (let i = 0; i < names.length; i++) {
+    const n = names[i];
+    if (
+      n === 'data-cf-injected' ||
+      n === 'data-cf-host' ||
+      n === 'data-contextflow-web' ||
+      n === 'data-cf-gloss'
+    ) {
+      return true;
+    }
+    if (n === 'class') {
+      const cls = getFastClassName(el);
+      if (cls && CF_OWN_CLASS_RE.test(cls)) return true;
+    } else if (n === 'data-testid') {
+      const tid = el.getAttribute?.('data-testid');
+      if (tid && tid.startsWith('cf-web-')) return true;
+    }
   }
-  if (hasClassName(el, 'cf-web-trans') || hasClassName(el, 'cf-word-gloss')) {
-    return true;
-  }
-  const testId = el.getAttribute?.('data-testid') ?? '';
-  return testId.startsWith('cf-web-');
+  return false;
 }
 
 const CLI_OR_CODE_HEAD_WORDS = new Set([
@@ -226,35 +255,55 @@ export function isShortPureCodeToken(rawText: string): boolean {
 }
 
 /** 判断行内元素是否应作为原子冻结孤岛 `<vN/>` 原封不动保留 */
-export function isAtomicInlineElement(el: Element): boolean {
+export function isAtomicInlineElement(
+  el: Element,
+  memo?: WeakMap<Element, boolean>,
+): boolean {
+  if (memo) {
+    const cached = memo.get(el);
+    if (cached !== undefined) return cached;
+  }
   const tag = el.tagName?.toLowerCase() ?? '';
   if (ATOMIC_VOID_TAGS.has(tag)) {
+    memo?.set(el, true);
     return true;
   }
 
-  const translateAttr = el.getAttribute?.('translate')?.trim().toLowerCase();
-  if (translateAttr === 'no' || el.hasAttribute?.('data-no-translate')) {
-    return true;
-  }
-
-  const contentEditable = el.getAttribute?.('contenteditable')?.trim().toLowerCase();
-  if (contentEditable === 'true' || contentEditable === '') {
-    return true;
-  }
-
-  for (const cls of ATOMIC_CLASS_NAMES) {
-    if (hasClassName(el, cls)) {
+  const names = getFastAttrNames(el);
+  for (let i = 0; i < names.length; i++) {
+    const n = names[i];
+    if (n === 'class') {
+      const cls = getFastClassName(el);
+      if (cls && ATOMIC_CLASS_RE.test(cls)) {
+        memo?.set(el, true);
+        return true;
+      }
+    } else if (n === 'data-no-translate') {
+      memo?.set(el, true);
       return true;
+    } else if (n === 'translate') {
+      if (el.getAttribute?.('translate')?.trim().toLowerCase() === 'no') {
+        memo?.set(el, true);
+        return true;
+      }
+    } else if (n === 'contenteditable') {
+      const ce = el.getAttribute?.('contenteditable')?.trim().toLowerCase();
+      if (ce === 'true' || ce === '') {
+        memo?.set(el, true);
+        return true;
+      }
     }
   }
 
   if (tag === 'code') {
     const codeText = el.textContent ?? '';
     if (isShortPureCodeToken(codeText)) {
+      memo?.set(el, true);
       return true;
     }
   }
 
+  memo?.set(el, false);
   return false;
 }
 
