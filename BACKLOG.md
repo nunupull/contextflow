@@ -10,8 +10,9 @@
 | CF-002 | 已发布 | 构建与发布 | 修正 README Node.js 最低版本说明，建立单源版本号校验、GitHub Actions CI 与免构建 Release ZIP | `npm ci` + `typecheck` + `test` + `build` + `verify:release` 在 Node 24 下全绿，产物附 SHA-256 校验 | [v1.0.1](https://github.com/nunupull/contextflow/releases/tag/v1.0.1) |
 | CF-004 | 已发布 | 页面兼容与阅读交互 | 外刊卡片短标题漏翻、FT Coral 开放 Shadow DOM 懒加载评论区无法翻译、跨段长文划线无法触发精翻、单击查词卡片遮挡正文 | 补齐独立块级 `<a>` 与卡片短标题扫描、开放 `ShadowRoot` 穿透与隔离样式注入、16,000 字符纯净原文跨段划词精翻及侧栏零遮挡紧凑词典卡（`tests/unit/ft-comments-selection-dict.test.ts` + E2E Check 22） | [v1.0.2](https://github.com/nunupull/contextflow/releases/tag/v1.0.2) |
 | CF-006 | 已发布 | 评论区稳定性与视觉细节 | FT 展开评论后点击翻译导致评论区自动收起消失、Coral React 评论流与门户子框架漏翻，以及弹窗 DeepSeek 等服务商图标绘制粗糙 | 隔离 `uiHost` 指针与焦点事件防抽屉收起、禁止改写第三方 Shadow DOM React 子节点、穿透 `about:blank` 门户子框架并忽略 `#comments` 锚点失配、更换全部服务商标准品牌矢量图标（32 项单测 + E2E Check 23） | [v1.0.3](https://github.com/nunupull/contextflow/releases/tag/v1.0.3) |
-| CF-003 | 待验证 | 异常恢复 | 模型接口返回 `429` 或单批超时时，页面未翻译段落缺乏单独的局部点击重试入口 | 模拟单批请求超时，已成功段落保留译文，失败批次可局部重试而无需整页重翻 | 候选 v1.0.4 |
-| CF-005 | 待验证 | 升级保护 | 为本地生词本（`IndexedDB`）补充跨版本覆盖升级的导入导出与字段向后兼容专项测试 | 旧版种子数据库升级后词条数、原句快照、查词次数与词义留痕全部一致 | 候选 v1.0.4 / v1.2.0 |
+| CF-007 | 已发布 | Web 应用工作台小标签 | Figma 等现代 Web 应用侧栏选项卡、筛选下拉芯片、徽标、插件目录行与搜索框 `placeholder` 被长文防噪规则跳过导致无法翻译 | 新增零配置工作台自适应感知、结构化多槽位目录行与 `placeholder` 扫描、状态胶囊 `[小标签]` 开关、同批重复标签去重及紧凑防错位排版，长文页继续保持零导航干扰（42 项单测 + 10x 线性基准 + E2E Check 24） | [v1.0.4](https://github.com/nunupull/contextflow/releases/tag/v1.0.4) |
+| CF-003 | 待验证 | 异常恢复 | 模型接口返回 `429` 或单批超时时，页面未翻译段落缺乏单独的局部点击重试入口 | 模拟单批请求超时，已成功段落保留译文，失败批次可局部重试而无需整页重翻 | 候选 v1.0.5 |
+| CF-005 | 待验证 | 升级保护 | 为本地生词本（`IndexedDB`）补充跨版本覆盖升级的导入导出与字段向后兼容专项测试 | 旧版种子数据库升级后词条数、原句快照、查词次数与词义留痕全部一致 | 候选 v1.0.5 / v1.2.0 |
 
 ## 新增用户反馈记录模板
 
