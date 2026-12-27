@@ -12,8 +12,88 @@
   <meta property="og:url" content="https://nunupull.github.io/contextflow/" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:image" content="https://nunupull.github.io/contextflow/social-preview.png" />
+  <link rel="canonical" href="https://nunupull.github.io/contextflow/" />
+  <link rel="alternate" type="text/plain" title="LLM Summary (llms.txt)" href="https://nunupull.github.io/contextflow/llms.txt" />
+  <link rel="alternate" type="text/plain" title="LLM Full Reference (llms-full.txt)" href="https://nunupull.github.io/contextflow/llms-full.txt" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="alternate icon" href="./icon-128.png" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "ContextFlow",
+        "alternateName": "ContextFlow 全文语境双语网页翻译与本地生词本扩展",
+        "applicationCategory": "BrowserApplication",
+        "operatingSystem": "Chrome, Microsoft Edge (Manifest V3)",
+        "softwareVersion": "1.0.6",
+        "url": "https://nunupull.github.io/contextflow/",
+        "downloadUrl": "https://github.com/nunupull/contextflow/releases",
+        "installUrl": "https://github.com/nunupull/contextflow/releases",
+        "codeRepository": "https://github.com/nunupull/contextflow",
+        "license": "https://opensource.org/licenses/MIT",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "screenshot": "https://nunupull.github.io/contextflow/social-preview.png",
+        "description": "Open-source BYOK Chrome and Edge extension for document-aware bilingual web page translation, MathJax/KaTeX formula preservation, click-word contextual glosses, and a local IndexedDB wordbook with Anki/Markdown export.",
+        "featureList": [
+          "Full-document theme and terminology extraction with static Prefix Cache system prompts",
+          "Context-fingerprinted IndexedDB local cache (p2/d2) preventing cross-article mistranslation",
+          "Lossless preservation of MathJax, KaTeX, <math>, inline code, drop caps, links, and interactive option cards",
+          "Speculative zero-token TLS connection prewarming and SSE first-token healthcheck (6.03x P50 speedup)",
+          "Click-word Collins/Youdao dictionary with sentence-level glosses and Anki TSV/Markdown/CSV/JSON wordbook export"
+        ],
+        "author": {
+          "@type": "Person",
+          "name": "nunupull",
+          "url": "https://github.com/nunupull"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How does ContextFlow preserve MathJax and KaTeX formulas during bilingual web translation?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "ContextFlow masks inline math nodes, code spans, and links with deterministic placeholders before sending text to the LLM and restores them via standard DOM APIs without unsafe HTML injection, remaining compatible with strict CSP and Trusted Types pages."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can ContextFlow run completely locally with Ollama and zero cloud API keys?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Choose the built-in Ollama preset (http://127.0.0.1:11434/v1) and start Ollama with OLLAMA_ORIGINS=* so extension requests are accepted locally with no API key required."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does ContextFlow include video subtitle features or require a subscription?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. ContextFlow is MIT-licensed, 100% BYOK with no paywall or relay server, and focuses strictly on web page reading. Video live ASR and bilingual subtitles are handled by its sibling extension SubFlow."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "如何把阅读外刊时查过的单词和原句导出到 Anki 或 Markdown？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "在扩展设置页打开本地生词本，所有查词记录均附带当前句子的双语快照、查词次数与来源网址，支持一键导出 Anki .tsv、Markdown .md、Excel .csv 或 JSON 备份。"
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
   <style>
     @font-face {
       font-family: "Newsreader";
@@ -720,14 +800,17 @@
     <footer>
       <div>
         同系列开源工具：
+        <a href="https://nunupull.github.io/">全部工具总览</a> ·
         <a href="https://nunupull.github.io/subflow/">SubFlow</a> ·
-        <a href="https://github.com/nunupull/foreign-press-pdf">Foreign Press PDF</a> ·
+        <a href="https://nunupull.github.io/foreign-press-pdf/">Foreign Press PDF</a> ·
+        <a href="https://nunupull.github.io/ortho-scan/">OrthoScan</a> ·
         <a href="https://nunupull.github.io/cure/">Cure</a> ·
         <a href="https://nunupull.github.io/meteor-studio/">Meteor Studio</a>
       </div>
       <div class="mono">
         <a href="https://github.com/nunupull/contextflow">github.com/nunupull/contextflow</a> ·
-        <a href="./llms.txt">llms.txt</a> · MIT
+        <a href="./llms.txt">llms.txt</a> ·
+        <a href="./llms-full.txt">llms-full.txt</a> · MIT
       </div>
     </footer>
   </div>

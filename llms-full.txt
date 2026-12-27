@@ -1,0 +1,106 @@
+# ContextFlow — Full Technical Context (`llms-full.txt`)
+
+> Document-aware bilingual web page translation extension for Chrome and Microsoft Edge (Manifest V3, MIT License, v1.0.6). Connects full-article terminology locking, formula-preserving DOM rendering, click-word contextual dictionary with inline glosses, and a local IndexedDB wordbook with Anki/Markdown export—100% local-first and BYOK.
+
+## Canonical Endpoints
+- Website & Interactive Preview: https://nunupull.github.io/contextflow/
+- Concise Index (`llms.txt`): https://nunupull.github.io/contextflow/llms.txt
+- GitHub Repository: https://github.com/nunupull/contextflow
+- Prebuilt Releases (`chrome-mv3.zip`): https://github.com/nunupull/contextflow/releases
+- Ecosystem Root Hub: https://nunupull.github.io/
+
+---
+
+## 1. Structural Problem & Comparison
+
+Reading dense essays, academic surveys, humanities reviews, or technical documentation in a browser exposes three recurring flaws in existing tool categories:
+1. Built-in browser translation overwrites the original English text and translates paragraphs without document-level memory, causing domain terms to drift.
+2. Subscription-gated bilingual plugins frequently lock document context, terminology tables, and genre prompts behind paid plans even when users bring their own API keys, and bundle unrelated video/PDF widgets that clutter normal web pages.
+3. Standalone hover dictionaries leave no visual reading trace once dismissed (or highlight every unfamiliar word across the entire page) and drop sentence context when saving vocabulary.
+
+| Dimension | Built-in Browser Translate | Subscription Bilingual Extensions | Standalone Hover Dictionaries | ContextFlow (`v1.0.6`) |
+| --- | --- | --- | --- | --- |
+| Full-document theme & terminology lock | Overwrites original page | Often gated behind subscription even with BYOK | Word or single-sentence only | Enabled directly with BYOK; byte-identical static system prefix hits server Prefix Cache |
+| Genre & domain prompt routing | Single generic model | Domain experts often paywalled | None | 18 built-in genre prompts + per-domain custom prompt rules |
+| Click-word lookup & inline glosses | None | Phrase translation without bilingual dictionary | No reading trace or full-page auto-highlight clutter | Collins/Youdao definitions + sentence-specific LLM gloss; subtle inline tag only on clicked words |
+| Wordbook & spaced repetition export | None | Basic favorites or none | Often strips source sentence context | Local IndexedDB with lookup counts, bilingual sentence snapshots, flashcards, Anki `.tsv`, `.md`, `.csv`, `.json` |
+| Complex DOM, math formulas & strict CSP | Frequently corrupts math/code | Can skip interactive stems/cards | Does not reflow pages | Preserves links, `float: left` drop caps, inline code, MathJax/KaTeX/`<math>`, interactive option cards; Shadow DOM `px`-only; CSP & Trusted Types compliant |
+| Privacy & visual footprint | Cloud service | Persistent docks & multi-module menus | Always-on floating panels | Web-reading only; zero relay servers; progress toast auto-hides after 2s; dismissible edge trigger |
+
+---
+
+## 2. Core Pipeline & Architecture
+
+- **Entrypoints (`entrypoints/`)**: MV3 `background.ts` (central network proxy, LLM request orchestration, prewarm & cache coordination), `webpage.content/` (Shadow DOM UI, non-destructive DOM walker, inline gloss manager), `popup/` (quick controls, domain toggles), `options/` (provider profiles, custom domain rules, cache & token usage stats, wordbook & flashcard studio).
+- **DOM Protection & Rendering (`src/core/`)**:
+  - Scans readable prose blocks while skipping `<pre>`, fenced code, scripts, and UI chrome.
+  - Masks inline anchors, formatting tags, inline code, and math expressions (`MathJax`, `KaTeX`, `<math>`) with deterministic tokens before translation and restores them via standard DOM APIs (zero unsafe HTML string injection).
+  - Supports 4 bilingual visual styles (left rule, clean paragraph, dashed underline, hover reveal) plus translation-only toggle and `Alt+A` shortcut.
+  - All injected styles reside inside Shadow DOM with explicit `px` units (zero `rem` units so root `html { font-size: 10px }` overrides on sites like YouTube cannot shrink typography).
+- **Provider Adapters (`src/providers/`)**:
+  - **DeepSeek**: `https://api.deepseek.com/v1` (`deepseek-flash`, `deepseek-v4-pro`) — OpenAI-compatible with server Prefix Cache and low-latency non-thinking mode.
+  - **OpenAI**: `https://api.openai.com/v1` (`gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-5.4-mini`) — automatic `max_completion_tokens` negotiation, `cached_tokens` accounting, tiered `reasoning_effort` selection.
+  - **Google Gemini**: `https://generativelanguage.googleapis.com/v1beta` (`gemini-helium`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.5-flash-lite`) — native API minimizing extra thinking latency.
+  - **Anthropic Claude**: `https://api.anthropic.com/v1` (`claude-haiku-5-5`, `claude-sonnet-5-6`, `claude-opus-5-6`) — native Messages API with ephemeral `cache_control`.
+  - **SiliconFlow & Groq**: OpenAI-compatible endpoints.
+  - **Ollama (Local)**: `http://127.0.0.1:11434/v1` (`qwen3.5:9b`, `qwen3.8:27b`, `qwen4:35b-a3b`, `gemma3:12b`) — offline local inference, no API key required.
+  - **Custom OpenAI-Compatible**: Works with OpenRouter, LiteLLM, vLLM, and self-hosted gateways via adaptive parameter fallback.
+
+---
+
+## 3. Verified Architecture Decisions (ADR Summary)
+
+- **ADR 0001 — Webpage-Only Scope & Unobtrusive UI**: Strictly forbids tab audio capture permissions and video subtitle overlays; toast notifications auto-hide and closing (`x`) never wipes translated content.
+- **ADR 0002 — Context-Aware Segment Cache Key (`p2:` / `d2:`)**: Local IndexedDB cache keys include normalized document context fingerprints (`docSummary + docTerms`), model ID, and prompt signature, preventing cross-article mistranslations of polysemous sentences while ensuring 100% cache hits on page reload.
+- **ADR 0003 & 0004 — Shadow DOM Event Isolation & Non-Occluding Lookup**: Isolates dictionary cards and comment drawers inside Shadow DOM so host site shortcuts and CSS resets never break lookup interactions.
+- **ADR 0005 & 0006 — Adaptive App UI Labels & OpenAI Parameter Negotiation**: Handles interactive option cards, short text stems, and modern OpenAI reasoning/token parameter compatibility without manual user tuning.
+- **ADR 0007 — Speculative TLS Prewarm, Zero-Reasoning Fast Path & SSE TTFT Healthcheck (v1.0.6)**:
+  - Problem: Under a `200 ms` proxy RTT, cold connection tests took `2,000+ ms` due to TCP/TLS 1.3 cold handshake (`~800–950 ms`), forced `reasoning_effort: 'low'` on `gpt-6-luna` / `gpt-5.4-mini` (`~900–1,300 ms`), non-streaming tail wait (`~150–300 ms`), and MV3 Service Worker sleep discarding in-memory capability caches.
+  - Solution: Added zero-token `PREWARM_LLM` authenticated `GET /models` warming (`25s` cooldown + singleflight coalescing), tiered `reasoning_effort: 'none'` with automatic `'none' -> 'low' -> omitted` fallback persisted in `chrome.storage.local` (`cf_learned_llm_caps_v1`), and honest SSE first-token (`TTFT`) probing that cancels on the first valid generation chunk while still rejecting embedded HTTP 200 error payloads.
+  - Verified Result: `6.03x` P50 speedup (`5.90x` P99) in 200ms-RTT benchmark harness; all 53 Vitest unit tests and 25 Playwright Chromium E2E checks pass.
+
+---
+
+## 4. Installation & Verification Commands
+
+### Option 1: Prebuilt Package (No Node.js Required)
+1. Download `contextflow-v1.0.6-chrome-mv3.zip` from https://github.com/nunupull/contextflow/releases and extract locally.
+2. Open `chrome://extensions` or `edge://extensions`, enable Developer mode, click Load unpacked, and select the extracted folder containing `manifest.json`.
+3. Click the ContextFlow icon, enter your API key (or choose Ollama), and press `Alt+A` on any foreign-language article.
+
+### Option 2: Build & Verify from Source (Node.js 22.12+ / 24 LTS)
+```bash
+git clone https://github.com/nunupull/contextflow.git
+cd contextflow
+npm ci
+npm run typecheck
+npm test
+npm run build
+node tests/e2e/verify.mjs
+npm run verify:release
+```
+
+---
+
+## 5. Bilingual Troubleshooting FAQ
+
+- **Q: How do I fix CORS errors with local Ollama?**
+  A: Browser extensions send a `chrome-extension://` origin header. Set environment variable `OLLAMA_ORIGINS=*` and restart Ollama.
+- **Q: Why does `Alt+A` not trigger on `chrome://` or extension store pages?**
+  A: Chromium restricts content script injection on internal browser pages by design. On normal pages, check `chrome://extensions/shortcuts` if another extension bound `Alt+A`.
+- **Q: How do I force re-translation of a cached page?**
+  A: Open Settings -> Cache & Usage and clear the local translation cache, or switch model/genre prompt (which automatically computes a new `p2:` cache key).
+- **Q: 数据和 API Key 会上传到开发者服务器吗？**
+  A: 不会。密钥与偏好仅存在浏览器本地 `chrome.storage.local`（导出配置时自动脱敏剥离密钥），译文缓存与生词本仅存在本机 `IndexedDB`，所有翻译请求由扩展后台脚本直连用户自己填写的模型接口。
+- **Q: 如何把阅读中查过的单词导入 Anki 或笔记软件？**
+  A: 打开扩展设置页的「本地生词本」，支持按查词次数、星标与掌握度筛选，并一键导出带原句双语快照与来源链接的 Anki `.tsv`、Markdown `.md`、Excel `.csv` 或 `.json`。
+
+---
+
+## 6. Sibling Local-First Tools (nunupull.github.io)
+- Portfolio Hub: https://nunupull.github.io/ (Index: https://nunupull.github.io/llms.txt)
+- SubFlow (Web Video Live ASR & Bilingual Subtitles): https://github.com/nunupull/subflow
+- Foreign Press PDF (Two-Pass LaTeX Printable Bilingual Handouts): https://github.com/nunupull/foreign-press-pdf
+- OrthoScan (Offline Physical-Optics Document Scanner to ~34 KB MRC PDF): https://github.com/nunupull/ortho-scan
+- Cure (Local-First `node:sqlite` + Yjs Spatial Canvas & Manuscript Writer): https://github.com/nunupull/cure
+- Meteor Studio (32-Stage Web Audio PEQ & Loudness-Matched Blind Test): https://github.com/nunupull/meteor-studio

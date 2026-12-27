@@ -2,7 +2,7 @@
   <img src="public/icon/128.png" width="72" height="72" alt="">
   <h1>ContextFlow</h1>
   <p>Document-aware bilingual web page translation extension for Chrome and Edge (BYOK), with formula preservation, click-word contextual dictionary, inline word glosses, and a local wordbook.</p>
-  <p><a href="./README.md">简体中文</a> · <a href="https://nunupull.github.io/contextflow/">Interactive Preview</a> · <a href="https://github.com/nunupull/contextflow/releases">Download Releases</a> · <a href="#why-this-project-exists">Why ContextFlow</a> · <a href="#quick-install">Quick Install</a> · <a href="#supported-providers">Providers</a></p>
+  <p><a href="./README.md">简体中文</a> · <a href="https://nunupull.github.io/contextflow/">Interactive Preview</a> · <a href="https://github.com/nunupull/contextflow/releases">Download Releases</a> · <a href="./llms.txt">llms.txt</a> · <a href="#why-this-project-exists">Why ContextFlow</a> · <a href="#quick-install">Quick Install</a> · <a href="#supported-providers">Providers</a></p>
 </div>
 
 ContextFlow is an open-source (MIT), local-first Manifest V3 browser extension for Chrome and Microsoft Edge built with WXT, React 19, and TypeScript. It translates long-form web articles using full-document context and locked terminology directly through your own API key (DeepSeek, OpenAI, Gemini, Claude, Groq, SiliconFlow) or local Ollama—without accounts, proxy servers, or subscription paywalls.
@@ -127,14 +127,16 @@ npm run verify:release
 
 ## Related Local-First Workflow Tools
 
-Part of a focused suite of local-first, BYOK tools connected through open plain-text formats (`.md`, `.tsv`, `.srt`, `.pdf`):
+Part of a focused suite of local-first, BYOK tools connected through open plain-text formats (`.md`, `.tsv`, `.srt`, `.pdf`, `.canvas`), indexed at [nunupull.github.io](https://nunupull.github.io/):
 
 | Workflow Stage | Project | Role |
 | --- | --- | --- |
 | Online Web Reading | **ContextFlow** (this repo) | Document-aware bilingual web translation, formula preservation & local wordbook (`.tsv` / `.md`) |
 | Foreign Video & Lectures | [SubFlow](https://github.com/nunupull/subflow) | Live tab ASR, fragmented auto-caption semantic merging & local media bilingual subtitles |
 | Printable Study Handouts | [Foreign Press PDF](https://github.com/nunupull/foreign-press-pdf) | Convert English articles into printable LaTeX bilingual PDFs with page-aligned vocabulary |
+| Offline Paper & Book Scanning | [OrthoScan](https://github.com/nunupull/ortho-scan) | Zero-dependency physical-optics 3D desk crop, ARAP flatten, deshadow & spectral unmix to `~34 KB` searchable MRC PDF |
 | Spatial Research & Writing | [Cure](https://github.com/nunupull/cure) | Local-first spatial whiteboard synced live with continuous manuscripts on `node:sqlite` & Yjs |
+| Desktop Audio Engineering | [Meteor Studio](https://github.com/nunupull/meteor-studio) | 32-stage double-precision PEQ, loudness-matched blind testing & Equalizer APO bridge |
 
 ## License
 
