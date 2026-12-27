@@ -23,6 +23,7 @@ import {
   DEFAULT_LLM_HEALTHCHECK_TIMEOUT_MS,
   executeWithLlmHardTimeout,
 } from './request-guard';
+import { consumeFirstValidSseOrJsonHealthResponse } from './sse-probe';
 
 export interface OpenAiCompatDeps {
   fetchImpl?: typeof fetch;
@@ -48,16 +49,95 @@ export interface LearnedOpenAiCompatCaps {
   tokenLimitParam?: 'max_tokens' | 'max_completion_tokens';
   omitCustomTemperature?: boolean;
   omitReasoningEffort?: boolean;
+  reasoningEffort?: 'none' | 'low' | 'omit';
   omitDeepSeekThinking?: boolean;
   omitEnableThinking?: boolean;
   omitResponseFormat?: boolean;
+  omitStream?: boolean;
 }
 
 const MAX_LEARNED_COMPAT_ENTRIES = 64;
+const LEARNED_COMPAT_STORAGE_KEY = 'cf_learned_llm_caps_v1';
 const learnedCompatMap = new Map<string, LearnedOpenAiCompatCaps>();
+let learnedCapsHydrated = false;
+let learnedCapsHydratePromise: Promise<void> | null = null;
 
-export function clearLearnedOpenAiCompatCapabilities(): void {
+function buildCompatCapKey(baseUrl: string, model: string): string {
+  const modelKey = model.trim().toLowerCase();
+  try {
+    const parsed = new URL(baseUrl.trim());
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}::${modelKey}`.toLowerCase();
+  } catch {
+    const stripped = trimTrailingSlash(baseUrl.split('?')[0] || baseUrl);
+    return `${stripped.toLowerCase()}::${modelKey}`;
+  }
+}
+
+function persistLearnedCompatCaps(): void {
+  if (typeof chrome === 'undefined' || !chrome.storage?.local?.set) return;
+  try {
+    const snapshot: Record<string, LearnedOpenAiCompatCaps> = {};
+    for (const [k, v] of learnedCompatMap.entries()) {
+      snapshot[k] = v;
+    }
+    const maybePromise = chrome.storage.local.set({ [LEARNED_COMPAT_STORAGE_KEY]: snapshot });
+    if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === 'function') {
+      void (maybePromise as Promise<unknown>).catch(() => {});
+    }
+  } catch {
+    // ignore storage errors in non-extension contexts
+  }
+}
+
+async function ensureLearnedCompatCapsHydrated(): Promise<void> {
+  if (learnedCapsHydrated) return;
+  if (typeof chrome === 'undefined' || !chrome.storage?.local?.get) {
+    learnedCapsHydrated = true;
+    return;
+  }
+  if (!learnedCapsHydratePromise) {
+    learnedCapsHydratePromise = (async () => {
+      try {
+        const res = await chrome.storage.local.get(LEARNED_COMPAT_STORAGE_KEY);
+        const saved = res?.[LEARNED_COMPAT_STORAGE_KEY];
+        if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+          for (const [k, v] of Object.entries(saved as Record<string, unknown>)) {
+            if (!learnedCompatMap.has(k) && v && typeof v === 'object' && !Array.isArray(v)) {
+              learnedCompatMap.set(k, v as LearnedOpenAiCompatCaps);
+            }
+          }
+        }
+      } catch {
+        // ignore storage read error
+      } finally {
+        learnedCapsHydrated = true;
+        learnedCapsHydratePromise = null;
+      }
+    })();
+  }
+  await learnedCapsHydratePromise;
+}
+
+export function clearLearnedOpenAiCompatCapabilities(options?: {
+  preserveStorage?: boolean;
+}): void {
   learnedCompatMap.clear();
+  learnedCapsHydrated = false;
+  learnedCapsHydratePromise = null;
+  if (
+    !options?.preserveStorage &&
+    typeof chrome !== 'undefined' &&
+    chrome.storage?.local?.remove
+  ) {
+    try {
+      const maybePromise = chrome.storage.local.remove(LEARNED_COMPAT_STORAGE_KEY);
+      if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === 'function') {
+        void (maybePromise as Promise<unknown>).catch(() => {});
+      }
+    } catch {
+      // ignore
+    }
+  }
 }
 
 function setLearnedCompatCaps(key: string, caps: LearnedOpenAiCompatCaps): void {
@@ -68,6 +148,7 @@ function setLearnedCompatCaps(key: string, caps: LearnedOpenAiCompatCaps): void 
     if (oldestKey) learnedCompatMap.delete(oldestKey);
   }
   learnedCompatMap.set(key, caps);
+  persistLearnedCompatCaps();
 }
 
 export function isOfficialOpenAiEndpoint(baseUrl: string, profileId?: string): boolean {
@@ -103,6 +184,22 @@ export function isOpenAiReasoningModel(model: string): boolean {
   );
 }
 
+/**
+ * 为 OpenAI 推理/混合推理模型选择最低延迟档位：
+ * - `gpt-6-luna` 与 `gpt-5.1+ / 5.2+ / 5.4+`（不含 thinking/pro/codex）官方支持 `reasoning_effort: 'none'`，
+ *   可跳过隐藏思考链直接出字，将测试连接与翻译首字延迟降低 2x–4x；
+ * - `gpt-6.1-terra`、`gpt-6.2-sol`、`gpt-6.3-astra`、`o1–o9`、`gpt-5` 初代及 pro/codex 变体则需 `'low'` 起步。
+ */
+export function resolveDefaultOpenAiReasoningEffort(model: string): 'none' | 'low' | undefined {
+  const trimmed = model.trim();
+  if (!isOpenAiReasoningModel(trimmed)) return undefined;
+  if (/(?:thinking|-pro\b|codex)/i.test(trimmed)) return 'low';
+  if (/^(?:[\w.-]+\/)?(?:gpt-6-luna(?:\b|-)|gpt-5\.[1-9])/i.test(trimmed)) {
+    return 'none';
+  }
+  return 'low';
+}
+
 export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
   public readonly id: string;
   public readonly profile: LlmProfile;
@@ -130,13 +227,15 @@ export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
   }
 
   public async chat(
-    options: LlmChatOptions & { timeoutMs?: number },
+    options: LlmChatOptions & { timeoutMs?: number; probeFirstChunkOnly?: boolean },
   ): Promise<LlmChatResult> {
     const model = this.profile.model.trim();
     assertLlmProfileReady(this.profile, model);
 
+    await ensureLearnedCompatCapsHydrated();
+
     const url = this.getEndpoint();
-    const capKey = `${trimTrailingSlash(this.profile.baseUrl).toLowerCase()}::${model.toLowerCase()}`;
+    const capKey = buildCompatCapKey(this.profile.baseUrl, model);
     const learned = learnedCompatMap.get(capKey);
 
     const headers: Record<string, string> = {
@@ -173,14 +272,21 @@ export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
       body.temperature = options.temperature ?? 0.1;
     }
 
-    if (isReasoning && !learned?.omitReasoningEffort) {
-      body.reasoning_effort = 'low';
+    const effectiveEffort =
+      learned?.omitReasoningEffort || learned?.reasoningEffort === 'omit'
+        ? undefined
+        : (learned?.reasoningEffort ?? resolveDefaultOpenAiReasoningEffort(model));
+    if (effectiveEffort) {
+      body.reasoning_effort = effectiveEffort;
     }
     if (isDeepSeekHybrid && !learned?.omitDeepSeekThinking) {
       body.thinking = { type: 'disabled' };
     }
     if (isQwenFast && !learned?.omitEnableThinking) {
       body.enable_thinking = false;
+    }
+    if (options.probeFirstChunkOnly && !learned?.omitStream) {
+      body.stream = true;
     }
 
     if (
@@ -194,7 +300,7 @@ export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
     const timeoutMs = options.timeoutMs ?? this.defaultTimeoutMs;
     const startedAt = Date.now();
     const maxRetries = 2;
-    const maxParamAdaptRounds = 2;
+    const maxParamAdaptRounds = 3;
 
     const sleepWithSignal = (ms: number, sig?: AbortSignal): Promise<void> =>
       new Promise((resolve, reject) => {
@@ -289,8 +395,20 @@ export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
           }
 
           if ('reasoning_effort' in nextBody && /\breasoning_effort\b/i.test(detail)) {
-            delete nextBody.reasoning_effort;
-            nextLearned.omitReasoningEffort = true;
+            if (nextBody.reasoning_effort === 'none') {
+              nextBody.reasoning_effort = 'low';
+              nextLearned.reasoningEffort = 'low';
+            } else {
+              delete nextBody.reasoning_effort;
+              nextLearned.reasoningEffort = 'omit';
+              nextLearned.omitReasoningEffort = true;
+            }
+            mutated = true;
+          }
+
+          if ('stream' in nextBody && /\bstream\b/i.test(detail)) {
+            delete nextBody.stream;
+            nextLearned.omitStream = true;
             mutated = true;
           }
 
@@ -345,6 +463,18 @@ export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
           throw mapLlmHttpError(response, detail, this.profile.name);
         }
 
+        if (options.probeFirstChunkOnly) {
+          await consumeFirstValidSseOrJsonHealthResponse(response, this.profile.name, 'openai');
+          return {
+            content: 'OK',
+            inputTokens: 0,
+            outputTokens: 0,
+            cachedTokens: 0,
+            model,
+            latencyMs: Math.max(1, Date.now() - startedAt),
+          };
+        }
+
         let data: OpenAiChatResponse;
         try {
           data = (await response.json()) as OpenAiChatResponse;
@@ -382,9 +512,10 @@ export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
     try {
       await this.chat({
         messages: [{ role: 'user', content: 'Reply with OK.' }],
-        maxTokens: 64,
+        maxTokens: 16,
         temperature: 0,
         jsonMode: false,
+        probeFirstChunkOnly: true,
         signal,
         timeoutMs: this.healthCheckTimeoutMs,
       });

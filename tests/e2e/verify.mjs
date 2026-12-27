@@ -3871,21 +3871,60 @@ async function runBrowserE2E() {
             `Expected updated OpenAI GPT-6 preset chips without gpt-4 legacy entries, got model="${openAiDefaultModel}"`,
           );
 
-          // Test OpenAI against strict /strict-openai/v1 endpoint that rejects max_tokens & custom temperature
+          // Test OpenAI against strict /strict-openai/v1 endpoint that enforces max_completion_tokens >= 16,
+          // reasoning_effort:'none' on gpt-6-luna, 'low' on gpt-6.3-astra, and SSE TTFT early-exit (< 350ms delayed tail)
+          const prewarmBefore = mock.stats.prewarmRequests;
           await optPage
             .locator('[data-testid="cf-options-apikey-input"]')
             .fill('mock-openai-e2e-token-2026');
           await optPage
             .locator('[data-testid="cf-options-baseurl-input"]')
             .fill(`${mock.origin}/strict-openai/v1`);
+          await optPage.locator('[data-testid="cf-test-llm-btn"]').hover();
+          await optPage.waitForTimeout(300);
+
+          const tOpenAiClick = Date.now();
           await optPage.locator('[data-testid="cf-test-llm-btn"]').click();
 
           const resultBadge = optPage.locator('[data-testid="cf-test-llm-result"]');
           await resultBadge.waitFor({ state: 'visible', timeout: 10000 });
+          const openAiElapsedMs = Date.now() - tOpenAiClick;
           const openAiResultText = (await resultBadge.innerText()).trim();
+          const lastLunaLog = [...mock.stats.requestsLog]
+            .reverse()
+            .find((r) => r.kind === 'healthcheck' && r.model === 'gpt-6-luna');
           assert(
             /连接成功/.test(openAiResultText),
             `Expected OpenAI gpt-6-luna strict healthCheck success, got "${openAiResultText}"`,
+          );
+          assert(
+            mock.stats.prewarmRequests > prewarmBefore,
+            `Expected speculative PREWARM_LLM GET /models call before click, got delta=${mock.stats.prewarmRequests - prewarmBefore}`,
+          );
+          assert(
+            lastLunaLog &&
+              lastLunaLog.reasoningEffort === 'none' &&
+              lastLunaLog.maxTokens === 16 &&
+              lastLunaLog.stream === true,
+            `Expected gpt-6-luna SSE TTFT probe with reasoning_effort=none & maxTokens=16, got ${JSON.stringify(lastLunaLog)}`,
+          );
+          assert(
+            openAiElapsedMs < 320,
+            `Expected SSE first-chunk early exit before 350ms delayed tail, took ${openAiElapsedMs}ms`,
+          );
+
+          // Spot-check strict reasoning model gpt-6.3-astra sends reasoning_effort:'low' and passes on Attempt 1
+          await optPage.getByRole('button', { name: 'gpt-6.3-astra' }).click();
+          await optPage.waitForTimeout(100);
+          await optPage.locator('[data-testid="cf-test-llm-btn"]').click();
+          await resultBadge.waitFor({ state: 'visible', timeout: 10000 });
+          const astraResultText = (await resultBadge.innerText()).trim();
+          const lastAstraLog = [...mock.stats.requestsLog]
+            .reverse()
+            .find((r) => r.kind === 'healthcheck' && r.model === 'gpt-6.3-astra');
+          assert(
+            /连接成功/.test(astraResultText) && lastAstraLog?.reasoningEffort === 'low',
+            `Expected gpt-6.3-astra reasoning_effort=low success, got text="${astraResultText}", log=${JSON.stringify(lastAstraLog)}`,
           );
 
           // 2) Switch to custom-llm with unprefixed alias against the same strict endpoint -> self-heals max_tokens & temperature 400s!

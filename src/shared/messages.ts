@@ -35,6 +35,7 @@ export type ClientToBackgroundMessage =
   | { type: 'UPDATE_SETTINGS'; patch: DeepPartial<WebRefineSettings> }
   | { type: 'RESET_SETTINGS' }
   | { type: 'TEST_LLM'; profile: LlmProfile }
+  | { type: 'PREWARM_LLM'; profile?: LlmProfile }
   | { type: 'GET_TAB_TRANSLATE_STATE'; tabId?: number; url?: string; title?: string }
   | {
       type: 'TOGGLE_TAB_TRANSLATE';
@@ -136,6 +137,7 @@ const CLIENT_TO_BG_TYPES = new Set<string>([
   'UPDATE_SETTINGS',
   'RESET_SETTINGS',
   'TEST_LLM',
+  'PREWARM_LLM',
   'GET_TAB_TRANSLATE_STATE',
   'TOGGLE_TAB_TRANSLATE',
   'WEBPAGE_PREFLIGHT',
@@ -210,6 +212,7 @@ export interface ClientResponseMap {
   UPDATE_SETTINGS: WebRefineSettings;
   RESET_SETTINGS: WebRefineSettings;
   TEST_LLM: HealthCheckResult;
+  PREWARM_LLM: { warmed: boolean };
   GET_TAB_TRANSLATE_STATE: WebpageTranslateState;
   TOGGLE_TAB_TRANSLATE: { ok: true; state: WebpageTranslateState };
   WEBPAGE_PREFLIGHT: SemanticDigest;

@@ -23,6 +23,7 @@ import {
   DEFAULT_LLM_HEALTHCHECK_TIMEOUT_MS,
   executeWithLlmHardTimeout,
 } from './request-guard';
+import { consumeFirstValidSseOrJsonHealthResponse } from './sse-probe';
 
 export const ANTHROPIC_API_VERSION = '2023-06-01';
 
@@ -189,13 +190,58 @@ export class AnthropicLlmProvider implements LlmProviderAdapter {
   public async healthCheck(signal?: AbortSignal): Promise<HealthCheckResult> {
     const start = Date.now();
     try {
-      await this.chat({
-        messages: [{ role: 'user', content: 'Reply with OK.' }],
-        maxTokens: 64,
+      const model = this.profile.model.trim();
+      assertLlmProfileReady(this.profile, model);
+      const url = this.getEndpoint();
+      const apiKey = this.profile.apiKey.trim();
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'anthropic-version': ANTHROPIC_API_VERSION,
+        'anthropic-dangerous-direct-browser-access': 'true',
+        ...(this.profile.extraHeaders ?? {}),
+      };
+      if (apiKey) {
+        headers['x-api-key'] = apiKey;
+      }
+      const streamBody = {
+        model,
+        max_tokens: 4,
         temperature: 0,
-        jsonMode: false,
-        signal,
+        stream: true,
+        messages: [{ role: 'user', content: 'Reply with OK.' }],
+      };
+
+      await executeWithLlmHardTimeout({
         timeoutMs: this.healthCheckTimeoutMs,
+        callerSignal: signal,
+        networkErrorMessage: '无法连接到 Anthropic Claude 接口，请检查网络设置。',
+        run: async (hardSignal) => {
+          let resp = await this.fetchImpl(url, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(streamBody),
+            signal: hardSignal,
+          });
+          if (resp.status === 400) {
+            const detail = await safeReadErrorBody(resp);
+            if (/\bstream\b/i.test(detail)) {
+              const { stream: _ignored, ...nonStreamBody } = streamBody;
+              resp = await this.fetchImpl(url, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify(nonStreamBody),
+                signal: hardSignal,
+              });
+            } else {
+              throw mapLlmHttpError(resp, detail, this.profile.name);
+            }
+          }
+          if (!resp.ok) {
+            const detail = await safeReadErrorBody(resp);
+            throw mapLlmHttpError(resp, detail, this.profile.name);
+          }
+          await consumeFirstValidSseOrJsonHealthResponse(resp, this.profile.name, 'anthropic');
+        },
       });
       return {
         ok: true,

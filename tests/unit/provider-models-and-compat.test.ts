@@ -72,13 +72,17 @@ describe('Tier 1 (Worst): OpenAI max_completion_tokens & Self-Healing HTTP 400 P
       expect(hc.ok).toBe(true);
     }
 
-    // 全部 5 个模型均应一次直通（0 次 400 重试），严格携带 max_completion_tokens 且不携带 temperature: 0
+    // 全部 5 个模型均应一次直通（0 次 400 重试），严格携带 max_completion_tokens: 16 且不携带 temperature: 0
+    // gpt-6-luna 与 gpt-5.4-mini 默认走 reasoning_effort: 'none'，其余强推理模型走 'low'
     expect(capturedBodies).toHaveLength(5);
     for (const body of capturedBodies) {
       expect(body.max_tokens).toBeUndefined();
-      expect(body.max_completion_tokens).toBe(64);
+      expect(body.max_completion_tokens).toBe(16);
       expect(body.temperature).toBeUndefined();
-      expect(body.reasoning_effort).toBe('low');
+      expect(body.stream).toBe(true);
+      const expectedEffort =
+        body.model === 'gpt-6-luna' || body.model === 'gpt-5.4-mini' ? 'none' : 'low';
+      expect(body.reasoning_effort).toBe(expectedEffort);
     }
 
     // 即使在 OpenAI 官方端点上手填非推理旧模型名（如 ft:gpt-4.1-mini），默认也走 max_completion_tokens
@@ -141,10 +145,10 @@ describe('Tier 1 (Worst): OpenAI max_completion_tokens & Self-Healing HTTP 400 P
     expect(hc.ok).toBe(true);
     // 第 1 次触发 max_tokens 400 -> 改 max_completion_tokens -> 第 2 次触发 temperature 400 -> 删 temperature -> 第 3 次成功
     expect(requests).toHaveLength(3);
-    expect(requests[0].max_tokens).toBe(64);
-    expect(requests[1].max_completion_tokens).toBe(64);
+    expect(requests[0].max_tokens).toBe(16);
+    expect(requests[1].max_completion_tokens).toBe(16);
     expect(requests[1].max_tokens).toBeUndefined();
-    expect(requests[2].max_completion_tokens).toBe(64);
+    expect(requests[2].max_completion_tokens).toBe(16);
     expect(requests[2].temperature).toBeUndefined();
 
     // 后续正式翻译直接命中能力缓存，1 次 HTTP 请求直通（零冗余 400 往返）
@@ -232,7 +236,7 @@ describe('Tier 1 (Worst): OpenAI max_completion_tokens & Self-Healing HTTP 400 P
     expect(seen).toHaveLength(3);
     expect(seen[2].reasoning_effort).toBeUndefined();
     expect(seen[2].max_completion_tokens).toBeUndefined();
-    expect(seen[2].max_tokens).toBe(64);
+    expect(seen[2].max_tokens).toBe(16);
   });
 });
 
@@ -396,7 +400,7 @@ describe('Tier 3 (Best): Dec-2026 Preset Model Catalog & Gemini Helium/4 Thinkin
     expect(res.ok).toBe(true);
     expect(geminiBodies).toHaveLength(1);
     const genCfg = geminiBodies[0].generationConfig as Record<string, unknown>;
-    expect(genCfg.maxOutputTokens).toBe(64);
+    expect(genCfg.maxOutputTokens).toBe(16);
     expect(genCfg.thinkingConfig).toEqual({ thinkingLevel: 'minimal' });
   });
 });

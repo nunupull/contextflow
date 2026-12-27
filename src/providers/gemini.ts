@@ -23,6 +23,7 @@ import {
   DEFAULT_LLM_HEALTHCHECK_TIMEOUT_MS,
   executeWithLlmHardTimeout,
 } from './request-guard';
+import { consumeFirstValidSseOrJsonHealthResponse } from './sse-probe';
 
 export interface GeminiLlmDeps {
   fetchImpl?: typeof fetch;
@@ -72,6 +73,10 @@ export class GeminiLlmProvider implements LlmProviderAdapter {
     const hasVersion = /\/v1(?:beta|alpha)?$/i.test(rawBase);
     const base = hasVersion ? rawBase : `${rawBase}/v1beta`;
     return `${base}/models/${encodeURIComponent(model)}:generateContent`;
+  }
+
+  private buildStreamUrl(model: string): string {
+    return `${this.buildUrl(model).replace(/:generateContent$/, ':streamGenerateContent')}?alt=sse`;
   }
 
   public async chat(
@@ -211,13 +216,88 @@ export class GeminiLlmProvider implements LlmProviderAdapter {
   public async healthCheck(signal?: AbortSignal): Promise<HealthCheckResult> {
     const start = Date.now();
     try {
-      await this.chat({
-        messages: [{ role: 'user', content: 'Reply with OK.' }],
-        maxTokens: 64,
+      const model = this.profile.model.trim();
+      assertLlmProfileReady(this.profile, model);
+
+      const generationConfig: Record<string, unknown> = {
         temperature: 0,
-        jsonMode: false,
-        signal,
+        maxOutputTokens: 16,
+      };
+      if (
+        supportsGeminiThinkingConfig(model) &&
+        typeof this.profile.thinkingBudget === 'number' &&
+        Number.isFinite(this.profile.thinkingBudget)
+      ) {
+        if (/gemini-2\.5/i.test(model)) {
+          generationConfig.thinkingConfig = {
+            thinkingBudget: Math.max(0, Math.round(this.profile.thinkingBudget)),
+          };
+        } else {
+          generationConfig.thinkingConfig = {
+            thinkingLevel:
+              this.profile.thinkingBudget <= 0
+                ? /helium|flash/i.test(model)
+                  ? 'minimal'
+                  : 'low'
+                : 'medium',
+          };
+        }
+      }
+
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...(this.profile.extraHeaders ?? {}),
+      };
+      if (this.profile.apiKey.trim()) {
+        headers['x-goog-api-key'] = this.profile.apiKey.trim();
+      }
+      const body = {
+        contents: [{ role: 'user', parts: [{ text: 'Reply with OK.' }] }],
+        generationConfig,
+      };
+      const hadThinkingConfig = 'thinkingConfig' in generationConfig;
+      const streamUrl = this.buildStreamUrl(model);
+
+      await executeWithLlmHardTimeout({
         timeoutMs: this.healthCheckTimeoutMs,
+        callerSignal: signal,
+        networkErrorMessage: '无法连接到 Google Gemini 接口，请检查网络或代理设置。',
+        run: async (hardSignal) => {
+          let resp = await this.fetchImpl(streamUrl, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(body),
+            signal: hardSignal,
+          });
+          if (resp.status === 400 && hadThinkingConfig) {
+            await safeReadErrorBody(resp);
+            const fallbackGenConfig = { ...generationConfig };
+            delete fallbackGenConfig.thinkingConfig;
+            resp = await this.fetchImpl(streamUrl, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({ ...body, generationConfig: fallbackGenConfig }),
+              signal: hardSignal,
+            });
+          }
+          if (resp.status === 404 || resp.status === 405) {
+            await safeReadErrorBody(resp);
+            await this.chat({
+              messages: [{ role: 'user', content: 'Reply with OK.' }],
+              maxTokens: 16,
+              temperature: 0,
+              jsonMode: false,
+              signal: hardSignal,
+              timeoutMs: this.healthCheckTimeoutMs,
+            });
+            return;
+          }
+          if (!resp.ok) {
+            const detail = await safeReadErrorBody(resp);
+            throw mapLlmHttpError(resp, detail, this.profile.name);
+          }
+          await consumeFirstValidSseOrJsonHealthResponse(resp, 'Google Gemini', 'gemini');
+        },
       });
       return {
         ok: true,

@@ -704,9 +704,7 @@ export function mountContextFlowWebpageEngine(): void {
       hideBtn.setAttribute('title', '隐藏悬浮球（可在扩展弹窗底部重新开启）');
       hideBtn.setAttribute('aria-label', '隐藏悬浮球');
       hideBtn.textContent = '×';
-      hideBtn.addEventListener('pointerdown', (ev) => {
-        ev.stopPropagation();
-      });
+      hideBtn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
       hideBtn.addEventListener('click', (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
@@ -726,6 +724,8 @@ export function mountContextFlowWebpageEngine(): void {
         }
         if (state.active && statusPillEl) {
           statusPillEl.setAttribute('data-peek', '1');
+        } else if (!state.active) {
+          void sendRuntimeMessage({ type: 'PREWARM_LLM' });
         }
       };
 

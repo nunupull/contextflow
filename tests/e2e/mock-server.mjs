@@ -1412,6 +1412,7 @@ export async function startMockServer() {
   const stats = {
     totalLlmRequests: 0,
     healthCheckRequests: 0,
+    prewarmRequests: 0,
     preflightRequests: 0,
     batchTranslateRequests: 0,
     selectionTranslateRequests: 0,
@@ -1427,6 +1428,7 @@ export async function startMockServer() {
   function resetStats() {
     stats.totalLlmRequests = 0;
     stats.healthCheckRequests = 0;
+    stats.prewarmRequests = 0;
     stats.preflightRequests = 0;
     stats.batchTranslateRequests = 0;
     stats.selectionTranslateRequests = 0;
@@ -1576,6 +1578,18 @@ export async function startMockServer() {
         res.end(SILENT_MP3);
         return;
       }
+
+      if (pathname.endsWith('/models')) {
+        stats.prewarmRequests += 1;
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(
+          JSON.stringify({
+            object: 'list',
+            data: [{ id: 'gpt-6-luna' }, { id: 'gpt-6.3-astra' }, { id: 'deepseek-flash' }],
+          }),
+        );
+        return;
+      }
     }
 
     // OpenAI-compatible BYOK Chat Completions Endpoint (`/v1/chat/completions` or `/chat/completions`)
@@ -1650,13 +1664,32 @@ export async function startMockServer() {
             );
             return;
           }
-          if (typeof body.max_completion_tokens !== 'number' || body.max_completion_tokens <= 0) {
+          if (typeof body.max_completion_tokens !== 'number' || body.max_completion_tokens < 16) {
             res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(
               JSON.stringify({
                 error: {
-                  message: "Missing required parameter: 'max_completion_tokens'.",
+                  message:
+                    "Invalid 'max_completion_tokens': integer below minimum value. Expected a value >= 16.",
                   type: 'invalid_request_error',
+                  param: 'max_completion_tokens',
+                },
+              }),
+            );
+            return;
+          }
+          if (
+            body.reasoning_effort === 'none' &&
+            /gpt-6\.[1-9]|^o[1-9]/i.test(String(model))
+          ) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(
+              JSON.stringify({
+                error: {
+                  message:
+                    "Unsupported value: 'reasoning_effort' does not support 'none' with this model.",
+                  type: 'invalid_request_error',
+                  param: 'reasoning_effort',
                 },
               }),
             );
@@ -1753,6 +1786,8 @@ export async function startMockServer() {
           kind,
           model,
           maxTokens: body.max_tokens ?? body.max_completion_tokens ?? 0,
+          reasoningEffort: body.reasoning_effort,
+          stream: Boolean(body.stream),
           cachedTokens,
           systemPrefixPreview: sysMsg.slice(0, 220),
           systemPrompt: sysMsg,
@@ -1760,6 +1795,30 @@ export async function startMockServer() {
           userPrompt: userMsg,
           timestamp: Date.now(),
         });
+
+        if (kind === 'healthcheck' && body.stream === true) {
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache',
+            Connection: 'keep-alive',
+          });
+          res.write(
+            `data: ${JSON.stringify({
+              id: `chatcmpl-stream-${stats.totalLlmRequests}`,
+              object: 'chat.completion.chunk',
+              model,
+              choices: [{ index: 0, delta: { role: 'assistant', content: 'OK' } }],
+            })}\n\n`,
+          );
+          const tailTimer = setTimeout(() => {
+            if (!res.writableEnded) {
+              res.write('data: [DONE]\n\n');
+              res.end();
+            }
+          }, 350);
+          res.on('close', () => clearTimeout(tailTimer));
+          return;
+        }
 
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(

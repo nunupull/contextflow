@@ -127,6 +127,9 @@ export const App: React.FC = () => {
         ? settingsRes.data
         : await getStoredSettingsFallback();
       setSettings(loadedSettings);
+      if (isLlmProfileConfigured(getActiveLlmProfile(loadedSettings))) {
+        void sendRuntimeMessage({ type: 'PREWARM_LLM' });
+      }
       setTargetTab(resolvedTab);
 
       if (telemetryRes.ok) setTelemetry(telemetryRes.data);
@@ -661,6 +664,11 @@ export const App: React.FC = () => {
           type="button"
           data-testid="cf-translate-btn"
           disabled={busyToggle}
+          onMouseEnter={() => {
+            if (!tabState.active && isProviderReady) {
+              void sendRuntimeMessage({ type: 'PREWARM_LLM' });
+            }
+          }}
           onClick={() => void handleToggleTranslate()}
           className={`flex h-[39px] w-full shrink-0 cursor-pointer items-center justify-center gap-[8px] rounded-[8px] px-[12px] text-[13.5px] font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0284C7] disabled:opacity-60 ${
             tabState.active

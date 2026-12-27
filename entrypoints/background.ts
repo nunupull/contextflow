@@ -19,6 +19,7 @@ import {
   createLlmProvider,
   fetchWordAudioDataUrl,
   isAbortLike,
+  prewarmLlmConnection,
 } from '../src/providers';
 import {
   clearSentenceWordContextCache,
@@ -406,6 +407,12 @@ export async function handleClientMessage(
         const adapter = createLlmProvider(msg.profile);
         const check = await adapter.healthCheck();
         return okResponse(check);
+      }
+
+      case 'PREWARM_LLM': {
+        const target = msg.profile ?? getActiveLlmProfile(await getSettings());
+        const res = await prewarmLlmConnection(target);
+        return okResponse({ warmed: res.warmed });
       }
 
       case 'GET_TAB_TRANSLATE_STATE': {

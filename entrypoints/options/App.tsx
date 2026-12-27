@@ -255,6 +255,14 @@ export const App: React.FC = () => {
     );
   }, [settings.llm.profiles, settings.llm.activeProfileId, selectedProviderId]);
 
+  useEffect(() => {
+    if (activeTab !== 'byok' || !isLlmProfileConfigured(selectedProfile)) return;
+    const tid = window.setTimeout(() => {
+      void sendRuntimeMessage({ type: 'PREWARM_LLM', profile: selectedProfile });
+    }, 220);
+    return () => window.clearTimeout(tid);
+  }, [activeTab, selectedProfile.id, selectedProfile.baseUrl, selectedProfile.apiKey]);
+
   const updateSelectedProfileField = useCallback(
     async (fieldPatch: Partial<LlmProfile>, toast?: string) => {
       const nextProfiles = settings.llm.profiles.map((p) =>
@@ -1070,6 +1078,16 @@ export const App: React.FC = () => {
                       type="button"
                       data-testid="cf-test-llm-btn"
                       disabled={testingLlm}
+                      onMouseEnter={() => {
+                        if (isLlmProfileConfigured(selectedProfile)) {
+                          void sendRuntimeMessage({ type: 'PREWARM_LLM', profile: selectedProfile });
+                        }
+                      }}
+                      onFocus={() => {
+                        if (isLlmProfileConfigured(selectedProfile)) {
+                          void sendRuntimeMessage({ type: 'PREWARM_LLM', profile: selectedProfile });
+                        }
+                      }}
                       onClick={() => void handleTestLlmConnection()}
                       className="cf-brand-gradient inline-flex h-[38px] cursor-pointer items-center gap-[7px] rounded-[9px] px-[16px] text-[13px] font-semibold text-white shadow-sm transition-opacity disabled:opacity-60"
                     >

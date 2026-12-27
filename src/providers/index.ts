@@ -9,6 +9,8 @@ import { OpenAiCompatLlmProvider } from './openai-compat';
 
 export * from './errors';
 export * from './request-guard';
+export * from './sse-probe';
+export * from './connection-prewarm';
 export * from './openai-compat';
 export * from './gemini';
 export * from './anthropic';
