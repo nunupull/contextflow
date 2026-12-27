@@ -104,7 +104,22 @@ function normalizeCustomExperts(list: unknown): CustomAiExpert[] {
   return out;
 }
 
-function mergeProfiles(savedProfiles: unknown): LlmProfile[] {
+const LEGACY_V1_PRESET_MODELS: Record<string, ReadonlySet<string>> = {
+  deepseek: new Set(['deepseek-chat', 'deepseek-reasoner']),
+  openai: new Set(['gpt-4.1-mini', 'gpt-4o-mini', 'gpt-4o', 'gpt-4-turbo', 'gpt-4']),
+  gemini: new Set(['gemini-2.5-flash-lite', 'gemini-2.0-flash-lite', 'gemini-2.0-flash']),
+  'anthropic-claude': new Set([
+    'claude-haiku-4-5',
+    'claude-sonnet-4-5',
+    'claude-3-5-haiku-latest',
+    'claude-3-5-sonnet-latest',
+  ]),
+  siliconflow: new Set(['deepseek-ai/DeepSeek-V3', 'Qwen/Qwen2.5-32B-Instruct']),
+  'groq-llm': new Set(['qwen/qwen3-32b']),
+  ollama: new Set(['qwen2.5:7b', 'llama3.2:3b']),
+};
+
+function mergeProfiles(savedProfiles: unknown, isPreV2Migration = false): LlmProfile[] {
   const savedList = Array.isArray(savedProfiles) ? (savedProfiles as Partial<LlmProfile>[]) : [];
   const byId = new Map<string, Partial<LlmProfile>>();
   for (const p of savedList) {
@@ -122,6 +137,14 @@ function mergeProfiles(savedProfiles: unknown): LlmProfile[] {
         availableModels: preset.availableModels ? [...preset.availableModels] : undefined,
       };
     }
+    const rawSavedModel =
+      typeof saved.model === 'string' && (saved.model.trim() || preset.id === 'custom-llm')
+        ? saved.model
+        : preset.model;
+    const legacySet = isPreV2Migration ? LEGACY_V1_PRESET_MODELS[preset.id] : undefined;
+    const resolvedModel =
+      legacySet && legacySet.has(rawSavedModel.trim()) ? preset.model : rawSavedModel;
+
     return {
       ...preset,
       name: typeof saved.name === 'string' && saved.name.trim() ? saved.name : preset.name,
@@ -131,15 +154,9 @@ function mergeProfiles(savedProfiles: unknown): LlmProfile[] {
           : preset.kind,
       baseUrl: typeof saved.baseUrl === 'string' ? saved.baseUrl : preset.baseUrl,
       apiKey: typeof saved.apiKey === 'string' ? saved.apiKey : '',
-      model:
-        typeof saved.model === 'string' && (saved.model.trim() || preset.id === 'custom-llm')
-          ? saved.model
-          : preset.model,
-      availableModels: Array.isArray(saved.availableModels)
-        ? saved.availableModels.filter((m): m is string => typeof m === 'string')
-        : preset.availableModels
-          ? [...preset.availableModels]
-          : undefined,
+      model: resolvedModel,
+      // 内置预置服务的推荐模型列表始终与当前版本对齐，避免旧版缓存锁死过时模型清单
+      availableModels: preset.availableModels ? [...preset.availableModels] : undefined,
       supportsJsonMode:
         typeof saved.supportsJsonMode === 'boolean'
           ? saved.supportsJsonMode
@@ -178,7 +195,9 @@ export function normalizeSettings(raw?: unknown): WebRefineSettings {
   if (!raw || typeof raw !== 'object') return defaults;
 
   const src = raw as Partial<WebRefineSettings>;
-  const profiles = mergeProfiles(src.llm?.profiles);
+  const isPreV2Migration =
+    typeof src.schemaVersion !== 'number' || src.schemaVersion < SCHEMA_VERSION;
+  const profiles = mergeProfiles(src.llm?.profiles, isPreV2Migration);
   const requestedActiveId = src.llm?.activeProfileId;
   const activeProfileId = profiles.some((p) => p.id === requestedActiveId)
     ? (requestedActiveId as string)

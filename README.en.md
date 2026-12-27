@@ -90,14 +90,14 @@ ContextFlow ships with no backend or relay server. Requests go directly from the
 
 | Provider | Default Endpoint | Example Models | Notes |
 | --- | --- | --- | --- |
-| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat`, `deepseek-reasoner` | OpenAI-compatible; automatic server-side Prefix Cache |
-| OpenAI | `https://api.openai.com/v1` | `gpt-4.1-mini`, `gpt-4o-mini`, `gpt-5-mini` | Official API with `cached_tokens` accounting |
-| Google Gemini | `https://generativelanguage.googleapis.com/v1beta` | `gemini-2.5-flash-lite`, `gemini-2.5-flash` | Native API; disables unnecessary thinking budget for low latency |
-| Anthropic Claude | `https://api.anthropic.com/v1` | `claude-haiku-4-5`, `claude-sonnet-4-5` | Native Messages API with ephemeral `cache_control` |
-| SiliconFlow | `https://api.siliconflow.cn/v1` | `deepseek-ai/DeepSeek-V3`, `Qwen/Qwen3-32B` | OpenAI-compatible |
-| Groq | `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile`, `qwen/qwen3-32b` | OpenAI-compatible |
-| Ollama (Local) | `http://127.0.0.1:11434/v1` | `qwen2.5:7b`, `qwen3:8b`, `llama3.2:3b` | Fully offline local inference; no API key required |
-| Custom OpenAI-Compatible | User-specified | Any model ID | Works with OpenRouter, LiteLLM, vLLM, and self-hosted gateways |
+| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-flash`, `deepseek-v4-pro` | OpenAI-compatible; server-side Prefix Cache with low-latency non-thinking mode |
+| OpenAI | `https://api.openai.com/v1` | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-5.4-mini` | Official API with automatic `max_completion_tokens` negotiation and `cached_tokens` accounting |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta` | `gemini-helium`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.5-flash-lite` | Native API; minimizes extra thinking latency for fast translation |
+| Anthropic Claude | `https://api.anthropic.com/v1` | `claude-haiku-5-5`, `claude-sonnet-5-6`, `claude-opus-5-6` | Native Messages API with ephemeral `cache_control` |
+| SiliconFlow | `https://api.siliconflow.cn/v1` | `deepseek-ai/DeepSeek-V4.1-Flash`, `deepseek-ai/DeepSeek-V4-Pro`, `Qwen/Qwen3.8-27B`, `zai-org/GLM-5.3-Flash` | OpenAI-compatible |
+| Groq | `https://api.groq.com/openai/v1` | `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, `llama-3.3-70b-versatile` | OpenAI-compatible |
+| Ollama (Local) | `http://127.0.0.1:11434/v1` | `qwen3.5:9b`, `qwen3.8:27b`, `qwen4:35b-a3b`, `gemma3:12b` | Fully offline local inference; no API key required |
+| Custom OpenAI-Compatible | User-specified | Any model ID | Works with OpenRouter, LiteLLM, vLLM, and self-hosted gateways with adaptive parameter fallback |
 
 ## FAQ & Troubleshooting
 

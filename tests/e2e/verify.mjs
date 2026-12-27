@@ -3835,6 +3835,113 @@ async function runBrowserE2E() {
         }
       },
     );
+
+    // --------------------------------------------------------
+    // Check 25: Strict OpenAI GPT-6 max_completion_tokens HealthCheck, Custom Alias 400 Negotiation & Dec-2026 Preset Model Chips
+    // --------------------------------------------------------
+    await runCheck(
+      'Check 25: Strict OpenAI GPT-6 max_completion_tokens HealthCheck, Custom Alias 400 Self-Healing & Updated Preset Model Lists',
+      async () => {
+        const optPage = await context.newPage();
+        const optErrors = attachErrorCollector(optPage);
+        try {
+          await optPage.setViewportSize({ width: 1280, height: 860 });
+          await optPage.goto(`chrome-extension://${extensionId}/options.html`, {
+            waitUntil: 'domcontentloaded',
+          });
+          await optPage.waitForSelector('[data-testid="cf-provider-item-openai"]', {
+            timeout: 10000,
+          });
+
+          // 1) Switch to OpenAI provider card & verify updated Dec-2026 GPT-6 preset chips (0 gpt-4 chips!)
+          await optPage.locator('[data-testid="cf-provider-item-openai"]').click();
+          await optPage.waitForTimeout(120);
+
+          const openAiDefaultModel = await optPage
+            .locator('[data-testid="cf-options-model-input"]')
+            .inputValue();
+          const openAiPageText = await optPage.evaluate(() => document.body.innerText);
+          assert(
+            openAiDefaultModel === 'gpt-6-luna' &&
+              openAiPageText.includes('gpt-6.1-terra') &&
+              openAiPageText.includes('gpt-6.2-sol') &&
+              openAiPageText.includes('gpt-6.3-astra') &&
+              !openAiPageText.includes('gpt-4.1-mini') &&
+              !openAiPageText.includes('gpt-4o-mini'),
+            `Expected updated OpenAI GPT-6 preset chips without gpt-4 legacy entries, got model="${openAiDefaultModel}"`,
+          );
+
+          // Test OpenAI against strict /strict-openai/v1 endpoint that rejects max_tokens & custom temperature
+          await optPage
+            .locator('[data-testid="cf-options-apikey-input"]')
+            .fill('mock-openai-e2e-token-2026');
+          await optPage
+            .locator('[data-testid="cf-options-baseurl-input"]')
+            .fill(`${mock.origin}/strict-openai/v1`);
+          await optPage.locator('[data-testid="cf-test-llm-btn"]').click();
+
+          const resultBadge = optPage.locator('[data-testid="cf-test-llm-result"]');
+          await resultBadge.waitFor({ state: 'visible', timeout: 10000 });
+          const openAiResultText = (await resultBadge.innerText()).trim();
+          assert(
+            /连接成功/.test(openAiResultText),
+            `Expected OpenAI gpt-6-luna strict healthCheck success, got "${openAiResultText}"`,
+          );
+
+          // 2) Switch to custom-llm with unprefixed alias against the same strict endpoint -> self-heals max_tokens & temperature 400s!
+          await optPage.locator('[data-testid="cf-provider-item-custom-llm"]').click();
+          await optPage.waitForTimeout(120);
+          await optPage
+            .locator('[data-testid="cf-options-apikey-input"]')
+            .fill('mock-custom-alias-token-2026');
+          await optPage
+            .locator('[data-testid="cf-options-baseurl-input"]')
+            .fill(`${mock.origin}/strict-openai/v1`);
+          await optPage
+            .locator('[data-testid="cf-options-model-input"]')
+            .fill('corp-default-translator');
+          await optPage.locator('[data-testid="cf-test-llm-btn"]').click();
+
+          await resultBadge.waitFor({ state: 'visible', timeout: 10000 });
+          const customResultText = (await resultBadge.innerText()).trim();
+          assert(
+            /连接成功/.test(customResultText),
+            `Expected custom alias strict OpenAI 400 self-healing success, got "${customResultText}"`,
+          );
+
+          // 3) Spot-check Gemini, Claude, DeepSeek, SiliconFlow, Groq, Ollama preset models in sidebar
+          const sidebarAudit = await optPage.evaluate(() => {
+            const getItemText = (id) =>
+              document.querySelector(`[data-testid="cf-provider-item-${id}"]`)?.textContent || '';
+            return {
+              deepseek: getItemText('deepseek'),
+              gemini: getItemText('gemini'),
+              claude: getItemText('anthropic-claude'),
+              siliconflow: getItemText('siliconflow'),
+              groq: getItemText('groq-llm'),
+              ollama: getItemText('ollama'),
+            };
+          });
+          assert(
+            sidebarAudit.deepseek.includes('deepseek-flash') &&
+              sidebarAudit.gemini.includes('gemini-helium') &&
+              sidebarAudit.claude.includes('claude-haiku-5-5') &&
+              sidebarAudit.siliconflow.includes('DeepSeek-V4.1-Flash') &&
+              sidebarAudit.groq.includes('openai/gpt-oss-120b') &&
+              sidebarAudit.ollama.includes('qwen3.5:9b'),
+            `Updated preset sidebar defaults mismatch: ${JSON.stringify(sidebarAudit)}`,
+          );
+          assert(
+            optErrors.pageErrors.length === 0,
+            `Unexpected pageErrors in Check 25: ${optErrors.pageErrors.join(' | ')}`,
+          );
+
+          return `OpenAI gpt-6-luna="${openAiResultText}", custom alias 400 self-heal="${customResultText}", all 7 presets updated (0 gpt-4 legacy chips)`;
+        } finally {
+          await optPage.close().catch(() => {});
+        }
+      },
+    );
   } finally {
     if (context) {
       await context.close().catch(() => {});

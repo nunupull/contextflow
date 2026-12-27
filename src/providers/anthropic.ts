@@ -191,7 +191,7 @@ export class AnthropicLlmProvider implements LlmProviderAdapter {
     try {
       await this.chat({
         messages: [{ role: 'user', content: 'Reply with OK.' }],
-        maxTokens: 12,
+        maxTokens: 64,
         temperature: 0,
         jsonMode: false,
         signal,

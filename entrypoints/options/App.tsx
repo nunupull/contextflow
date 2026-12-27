@@ -1077,15 +1077,15 @@ export const App: React.FC = () => {
                     )}
                 </div>
 
-                {/* Gemini 2.5 Thinking Budget 优化开关 */}
+                {/* Gemini 思考延迟优化开关 */}
                 {selectedProfile.kind === 'gemini' && (
                   <div className="flex items-center justify-between rounded-[10px] border border-[var(--cf-border)] bg-[var(--cf-well)] px-[14px] py-[10px]">
                     <div>
                       <div className="text-[13px] font-medium text-[var(--cf-ink)]">
-                        快速零思考预算模式 (`thinkingBudget: 0`)
+                        快速低思考延迟模式
                       </div>
                       <div className="text-[12px] text-[var(--cf-muted)]">
-                        关闭冗余推理链以降低 75% 首字延迟并节省输出 Token 成本
+                        自动关闭或最小化额外推理链，降低首字延迟并节省输出 Token 开销
                       </div>
                     </div>
                     <Switch
@@ -1095,7 +1095,7 @@ export const App: React.FC = () => {
                           thinkingBudget: fast ? 0 : 1024,
                         })
                       }
-                      ariaLabel="快速零思考预算模式"
+                      ariaLabel="快速低思考延迟模式"
                     />
                   </div>
                 )}

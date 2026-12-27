@@ -48,7 +48,7 @@ interface GeminiResponse {
 }
 
 export function supportsGeminiThinkingConfig(model: string): boolean {
-  return /gemini-(2\.5|3)/i.test(model);
+  return /gemini-(?:2\.5|3|4|helium)/i.test(model);
 }
 
 export class GeminiLlmProvider implements LlmProviderAdapter {
@@ -110,9 +110,20 @@ export class GeminiLlmProvider implements LlmProviderAdapter {
       typeof this.profile.thinkingBudget === 'number' &&
       Number.isFinite(this.profile.thinkingBudget)
     ) {
-      generationConfig.thinkingConfig = {
-        thinkingBudget: Math.max(0, Math.round(this.profile.thinkingBudget)),
-      };
+      if (/gemini-2\.5/i.test(model)) {
+        generationConfig.thinkingConfig = {
+          thinkingBudget: Math.max(0, Math.round(this.profile.thinkingBudget)),
+        };
+      } else {
+        generationConfig.thinkingConfig = {
+          thinkingLevel:
+            this.profile.thinkingBudget <= 0
+              ? /helium|flash/i.test(model)
+                ? 'minimal'
+                : 'low'
+              : 'medium',
+        };
+      }
     }
 
     const body: Record<string, unknown> = {
@@ -202,7 +213,7 @@ export class GeminiLlmProvider implements LlmProviderAdapter {
     try {
       await this.chat({
         messages: [{ role: 'user', content: 'Reply with OK.' }],
-        maxTokens: 12,
+        maxTokens: 64,
         temperature: 0,
         jsonMode: false,
         signal,

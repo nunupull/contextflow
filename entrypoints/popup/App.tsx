@@ -613,7 +613,7 @@ export const App: React.FC = () => {
                 type="text"
                 value={inlineModelInput}
                 onChange={(e) => setInlineModelInput(e.target.value)}
-                placeholder="模型名称 (如 deepseek-chat)"
+                placeholder="模型名称 (如 deepseek-flash)"
                 className="h-[28px] min-w-0 rounded-[7px] border border-[var(--cf-border-strong)] bg-[var(--cf-well)] px-[8px] text-[12px] text-[var(--cf-ink)] placeholder-[var(--cf-faint)] focus:border-[#0284C7] focus:outline-none"
               />
             </div>

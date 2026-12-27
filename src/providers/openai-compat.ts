@@ -44,12 +44,63 @@ interface OpenAiChatResponse {
   };
 }
 
-export function isQwen3NonThinkingModel(model: string): boolean {
-  return /qwen3/i.test(model) && !/thinking/i.test(model);
+export interface LearnedOpenAiCompatCaps {
+  tokenLimitParam?: 'max_tokens' | 'max_completion_tokens';
+  omitCustomTemperature?: boolean;
+  omitReasoningEffort?: boolean;
+  omitDeepSeekThinking?: boolean;
+  omitEnableThinking?: boolean;
+  omitResponseFormat?: boolean;
 }
 
+const MAX_LEARNED_COMPAT_ENTRIES = 64;
+const learnedCompatMap = new Map<string, LearnedOpenAiCompatCaps>();
+
+export function clearLearnedOpenAiCompatCapabilities(): void {
+  learnedCompatMap.clear();
+}
+
+function setLearnedCompatCaps(key: string, caps: LearnedOpenAiCompatCaps): void {
+  if (learnedCompatMap.has(key)) {
+    learnedCompatMap.delete(key);
+  } else if (learnedCompatMap.size >= MAX_LEARNED_COMPAT_ENTRIES) {
+    const oldestKey = learnedCompatMap.keys().next().value;
+    if (oldestKey) learnedCompatMap.delete(oldestKey);
+  }
+  learnedCompatMap.set(key, caps);
+}
+
+export function isOfficialOpenAiEndpoint(baseUrl: string, profileId?: string): boolean {
+  if (profileId === 'openai') return true;
+  try {
+    const host = new URL(baseUrl.trim()).hostname.toLowerCase();
+    return (
+      host === 'api.openai.com' ||
+      host.endsWith('.openai.com') ||
+      host.endsWith('.openai.azure.com') ||
+      host.endsWith('.cognitiveservices.azure.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isQwen3NonThinkingModel(model: string): boolean {
+  return /qwen(?:3|4)/i.test(model) && !/thinking/i.test(model);
+}
+
+export function isDeepSeekHybridThinkingModel(model: string): boolean {
+  return /(?:^|\/)deepseek-(?:flash|v4)/i.test(model.trim());
+}
+
+/**
+ * 识别 OpenAI 推理与新一代 GPT-5/GPT-6+ 模型（如 `gpt-5*`、`gpt-6-luna`、`gpt-6.1-terra`、`gpt-6.2-sol`、`gpt-6.3-astra`、`o1/o3/o4`、`codex-*`），
+ * 排除 Groq 等第三方托管的开源权重 `openai/gpt-oss-*`。
+ */
 export function isOpenAiReasoningModel(model: string): boolean {
-  return /^(?:openai\/)?(o1|o3|o4|gpt-5)/i.test(model.trim());
+  return /^(?:[\w.-]+\/)?(?:o[1-9](?:\b|-)|gpt-(?:[5-9]|\d{2,})(?:\b|[.-])|codex-)/i.test(
+    model.trim(),
+  );
 }
 
 export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
@@ -68,9 +119,14 @@ export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
   }
 
   private getEndpoint(): string {
-    const base = trimTrailingSlash(this.profile.baseUrl);
-    if (base.endsWith('/chat/completions')) return base;
-    return `${base}/chat/completions`;
+    const raw = this.profile.baseUrl.trim();
+    const qIdx = raw.indexOf('?');
+    const pathPart = trimTrailingSlash(qIdx >= 0 ? raw.slice(0, qIdx) : raw);
+    const queryPart = qIdx >= 0 ? raw.slice(qIdx) : '';
+    if (pathPart.endsWith('/chat/completions')) {
+      return `${pathPart}${queryPart}`;
+    }
+    return `${pathPart}/chat/completions${queryPart}`;
   }
 
   public async chat(
@@ -80,6 +136,9 @@ export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
     assertLlmProfileReady(this.profile, model);
 
     const url = this.getEndpoint();
+    const capKey = `${trimTrailingSlash(this.profile.baseUrl).toLowerCase()}::${model.toLowerCase()}`;
+    const learned = learnedCompatMap.get(capKey);
+
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       ...(this.profile.extraHeaders ?? {}),
@@ -89,42 +148,53 @@ export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
     }
 
     const isReasoning = isOpenAiReasoningModel(model);
-    const isQwen3Fast = isQwen3NonThinkingModel(model);
+    const isOfficialOpenAi = isOfficialOpenAiEndpoint(this.profile.baseUrl, this.profile.id);
+    const isDeepSeekHybrid = isDeepSeekHybridThinkingModel(model);
+    const isQwenFast = isQwen3NonThinkingModel(model);
 
     const body: Record<string, unknown> = {
       model,
       messages: options.messages.map((m) => ({ role: m.role, content: m.content })),
     };
 
-    if (isReasoning) {
+    const tokenLimitParam: 'max_tokens' | 'max_completion_tokens' =
+      learned?.tokenLimitParam ??
+      (isReasoning || isOfficialOpenAi ? 'max_completion_tokens' : 'max_tokens');
+
+    if (typeof options.maxTokens === 'number' && options.maxTokens > 0) {
+      body[tokenLimitParam] = options.maxTokens;
+    }
+
+    if (isReasoning || learned?.omitCustomTemperature) {
       if (options.temperature === 1) {
         body.temperature = 1;
       }
-      if (typeof options.maxTokens === 'number' && options.maxTokens > 0) {
-        body.max_completion_tokens = options.maxTokens;
-      }
-      body.reasoning_effort = 'low';
     } else {
       body.temperature = options.temperature ?? 0.1;
-      if (typeof options.maxTokens === 'number' && options.maxTokens > 0) {
-        body.max_tokens = options.maxTokens;
-      }
     }
 
-    if (isQwen3Fast) {
+    if (isReasoning && !learned?.omitReasoningEffort) {
+      body.reasoning_effort = 'low';
+    }
+    if (isDeepSeekHybrid && !learned?.omitDeepSeekThinking) {
+      body.thinking = { type: 'disabled' };
+    }
+    if (isQwenFast && !learned?.omitEnableThinking) {
       body.enable_thinking = false;
     }
 
-    if (options.jsonMode && this.profile.supportsJsonMode !== false) {
+    if (
+      options.jsonMode &&
+      this.profile.supportsJsonMode !== false &&
+      !learned?.omitResponseFormat
+    ) {
       body.response_format = { type: 'json_object' };
     }
-
-    const hadExtensionFields =
-      'enable_thinking' in body || 'reasoning_effort' in body || 'response_format' in body;
 
     const timeoutMs = options.timeoutMs ?? this.defaultTimeoutMs;
     const startedAt = Date.now();
     const maxRetries = 2;
+    const maxParamAdaptRounds = 2;
 
     const sleepWithSignal = (ms: number, sig?: AbortSignal): Promise<void> =>
       new Promise((resolve, reject) => {
@@ -180,26 +250,98 @@ export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
           }
         };
 
-        let response = await sendWithTransientRetry(body);
+        let currentBody: Record<string, unknown> = body;
+        let response = await sendWithTransientRetry(currentBody);
+        let pendingErrorDetail: string | null = null;
 
-        if (response.status === 400 && hadExtensionFields) {
-          const firstDetail = await safeReadErrorBody(response);
-          const fallbackBody: Record<string, unknown> = { ...body };
-          delete fallbackBody.enable_thinking;
-          delete fallbackBody.reasoning_effort;
-          delete fallbackBody.response_format;
+        for (let round = 0; round < maxParamAdaptRounds && response.status === 400; round++) {
+          const detail = await safeReadErrorBody(response);
+          pendingErrorDetail = detail;
+
+          const nextBody: Record<string, unknown> = { ...currentBody };
+          const nextLearned: LearnedOpenAiCompatCaps = { ...(learnedCompatMap.get(capKey) ?? {}) };
+          let mutated = false;
+
           if (
-            'max_completion_tokens' in fallbackBody &&
-            /max_completion_tokens/i.test(firstDetail)
+            'max_tokens' in nextBody &&
+            (/max_completion_tokens/i.test(detail) ||
+              (/\bmax_tokens\b/i.test(detail) &&
+                /unsupported|not supported|unrecognized|unknown|invalid|deprecated/i.test(detail)))
           ) {
-            fallbackBody.max_tokens = fallbackBody.max_completion_tokens;
-            delete fallbackBody.max_completion_tokens;
+            nextBody.max_completion_tokens = nextBody.max_tokens;
+            delete nextBody.max_tokens;
+            nextLearned.tokenLimitParam = 'max_completion_tokens';
+            mutated = true;
+          } else if (
+            'max_completion_tokens' in nextBody &&
+            /\bmax_completion_tokens\b/i.test(detail)
+          ) {
+            nextBody.max_tokens = nextBody.max_completion_tokens;
+            delete nextBody.max_completion_tokens;
+            nextLearned.tokenLimitParam = 'max_tokens';
+            mutated = true;
           }
-          response = await sendWithTransientRetry(fallbackBody);
+
+          if ('temperature' in nextBody && /\btemperature\b/i.test(detail)) {
+            delete nextBody.temperature;
+            nextLearned.omitCustomTemperature = true;
+            mutated = true;
+          }
+
+          if ('reasoning_effort' in nextBody && /\breasoning_effort\b/i.test(detail)) {
+            delete nextBody.reasoning_effort;
+            nextLearned.omitReasoningEffort = true;
+            mutated = true;
+          }
+
+          if ('thinking' in nextBody && /\bthinking\b/i.test(detail)) {
+            delete nextBody.thinking;
+            nextLearned.omitDeepSeekThinking = true;
+            mutated = true;
+          }
+
+          if ('enable_thinking' in nextBody && /\benable_thinking\b/i.test(detail)) {
+            delete nextBody.enable_thinking;
+            nextLearned.omitEnableThinking = true;
+            mutated = true;
+          }
+
+          if (
+            'response_format' in nextBody &&
+            /\bresponse_format\b|\bjson_object\b/i.test(detail)
+          ) {
+            delete nextBody.response_format;
+            nextLearned.omitResponseFormat = true;
+            mutated = true;
+          }
+
+          if (!mutated) {
+            const hadExt =
+              'thinking' in nextBody ||
+              'enable_thinking' in nextBody ||
+              'reasoning_effort' in nextBody ||
+              'response_format' in nextBody;
+            if (hadExt) {
+              delete nextBody.thinking;
+              delete nextBody.enable_thinking;
+              delete nextBody.reasoning_effort;
+              delete nextBody.response_format;
+              mutated = true;
+            }
+          }
+
+          if (!mutated) {
+            break;
+          }
+
+          setLearnedCompatCaps(capKey, nextLearned);
+          currentBody = nextBody;
+          pendingErrorDetail = null;
+          response = await sendWithTransientRetry(currentBody);
         }
 
         if (!response.ok) {
-          const detail = await safeReadErrorBody(response);
+          const detail = pendingErrorDetail ?? (await safeReadErrorBody(response));
           throw mapLlmHttpError(response, detail, this.profile.name);
         }
 
@@ -240,7 +382,7 @@ export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
     try {
       await this.chat({
         messages: [{ role: 'user', content: 'Reply with OK.' }],
-        maxTokens: 16,
+        maxTokens: 64,
         temperature: 0,
         jsonMode: false,
         signal,

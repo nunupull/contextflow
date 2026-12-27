@@ -1616,7 +1616,53 @@ export async function startMockServer() {
         const sysMsg = messages.find((m) => m.role === 'system')?.content || '';
         const userMsg =
           [...messages].reverse().find((m) => m.role === 'user')?.content || '';
-        const model = body.model || 'deepseek-chat';
+        const model = body.model || 'deepseek-flash';
+
+        // Strict OpenAI GPT-6 / reasoning parameter validation endpoint for E2E Check 25
+        const isStrictOpenAi =
+          pathname.includes('/strict-openai/') ||
+          reqUrl.searchParams.get('strictOpenAi') === '1';
+        if (isStrictOpenAi) {
+          if ('max_tokens' in body) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(
+              JSON.stringify({
+                error: {
+                  message:
+                    "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.",
+                  type: 'invalid_request_error',
+                  param: 'max_tokens',
+                },
+              }),
+            );
+            return;
+          }
+          if (body.temperature !== undefined && body.temperature !== 1) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(
+              JSON.stringify({
+                error: {
+                  message: `Unsupported value: 'temperature' does not support ${String(body.temperature)} with this model. Only the default (1) value is supported.`,
+                  type: 'invalid_request_error',
+                  param: 'temperature',
+                },
+              }),
+            );
+            return;
+          }
+          if (typeof body.max_completion_tokens !== 'number' || body.max_completion_tokens <= 0) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(
+              JSON.stringify({
+                error: {
+                  message: "Missing required parameter: 'max_completion_tokens'.",
+                  type: 'invalid_request_error',
+                },
+              }),
+            );
+            return;
+          }
+        }
 
         let kind = 'unknown';
         let responseContent = '';
@@ -1706,7 +1752,7 @@ export async function startMockServer() {
         stats.requestsLog.push({
           kind,
           model,
-          maxTokens: body.max_tokens ?? 0,
+          maxTokens: body.max_tokens ?? body.max_completion_tokens ?? 0,
           cachedTokens,
           systemPrefixPreview: sysMsg.slice(0, 220),
           systemPrompt: sysMsg,

@@ -90,14 +90,14 @@ npm ci && npm run build
 
 | 接口服务 | 默认地址 | 预置模型示例 | 说明 |
 | --- | --- | --- | --- |
-| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat`, `deepseek-reasoner` | OpenAI 兼容格式，支持服务端前缀缓存 |
-| OpenAI | `https://api.openai.com/v1` | `gpt-4.1-mini`, `gpt-4o-mini`, `gpt-5-mini` | OpenAI 官方接口，支持 `cached_tokens` 统计 |
-| Google Gemini | `https://generativelanguage.googleapis.com/v1beta` | `gemini-2.5-flash-lite`, `gemini-2.5-flash` | Gemini 原生接口，默认关闭额外思考预算以加快响应 |
-| Anthropic Claude | `https://api.anthropic.com/v1` | `claude-haiku-4-5`, `claude-sonnet-4-5` | Anthropic Messages 接口，请求附带临时缓存标记 |
-| 硅基流动 SiliconFlow | `https://api.siliconflow.cn/v1` | `deepseek-ai/DeepSeek-V3`, `Qwen/Qwen3-32B` | OpenAI 兼容格式 |
-| Groq | `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile`, `qwen/qwen3-32b` | OpenAI 兼容格式 |
-| Ollama（本地） | `http://127.0.0.1:11434/v1` | `qwen2.5:7b`, `qwen3:8b`, `llama3.2:3b` | 连接本机模型服务，无需填写 API Key |
-| 自定义 OpenAI 兼容 | 用户自行填写 | 任意模型名 | 适用于 OpenRouter、LiteLLM、vLLM 等兼容接口 |
+| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-flash`, `deepseek-v4-pro` | OpenAI 兼容格式，支持服务端前缀缓存与关闭冗余思考链 |
+| OpenAI | `https://api.openai.com/v1` | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-5.4-mini` | OpenAI 官方接口，自动适配 `max_completion_tokens` 与 `cached_tokens` 统计 |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta` | `gemini-helium`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.5-flash-lite` | Gemini 原生接口，默认最小化思考延迟以加快响应 |
+| Anthropic Claude | `https://api.anthropic.com/v1` | `claude-haiku-5-5`, `claude-sonnet-5-6`, `claude-opus-5-6` | Anthropic Messages 接口，请求附带临时缓存标记 |
+| 硅基流动 SiliconFlow | `https://api.siliconflow.cn/v1` | `deepseek-ai/DeepSeek-V4.1-Flash`, `deepseek-ai/DeepSeek-V4-Pro`, `Qwen/Qwen3.8-27B`, `zai-org/GLM-5.3-Flash` | OpenAI 兼容格式 |
+| Groq | `https://api.groq.com/openai/v1` | `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, `llama-3.3-70b-versatile` | OpenAI 兼容格式 |
+| Ollama（本地） | `http://127.0.0.1:11434/v1` | `qwen3.5:9b`, `qwen3.8:27b`, `qwen4:35b-a3b`, `gemma3:12b` | 连接本机模型服务，无需填写 API Key |
+| 自定义 OpenAI 兼容 | 用户自行填写 | 任意模型名 | 适用于 OpenRouter、LiteLLM、vLLM 等兼容接口，自动协商参数字段 |
 
 ## 常见问题
 
