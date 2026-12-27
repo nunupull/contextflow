@@ -2,6 +2,23 @@
 
 本项目遵循语义化版本规范：兼容问题修复递增修订号（如 `1.0.3`），向后兼容的体验或功能增强递增次版本号（如 `1.1.0`），涉及不兼容数据结构的调整递增主版本号（如 `2.0.0`）。
 
+## [1.0.5] - 2026-12-27
+
+### 修复与兼容升级
+- **OpenAI 兼容接口 `max_completion_tokens` 与参数自适应协商**：修复在设置页连接新版 OpenAI 模型（如 `gpt-6-*`、`gpt-5.4-*`、`o*` 或中转别名）时因发送旧参数 `max_tokens` 或非默认 `temperature` 而返回 `HTTP 400` 的问题。现在会对官方 OpenAI 端点与新一代推理模型默认使用 `max_completion_tokens` 并省略不兼容采样参数；当遇到任意未知模型名或第三方中转站返回参数拒收 `HTTP 400` 时，自动按报错信息执行最多 2 轮双向参数协商（`max_tokens <-> max_completion_tokens`、`temperature`、`reasoning_effort`、`thinking` / `enable_thinking`、`response_format`）并按 `(baseUrl, model)` 缓存已学到的兼容策略，后续请求零多余往返。同时将 OpenAI 兼容、Gemini 与 Anthropic 的连接测试输出预算提高至 `64`，并在 Gemini 适配器中支持 Gemini 3 / 4 / Helium 的 `thinkingLevel` 配置。
+- **全部 7 项预设连接服务模型目录更新至 2026 年底现行版本**：核对各家官方文档，全面替换旧的 GPT-4 / DeepSeek V3 / Gemini 2.5 / Claude 4 时代推荐列表：
+  - **OpenAI**：`gpt-6-luna`、`gpt-6.1-terra`、`gpt-6.2-sol`、`gpt-6.3-astra`、`gpt-5.4-mini`
+  - **DeepSeek**：`deepseek-flash`、`deepseek-v4-pro`（默认关闭混合思考以保持翻译低延迟）
+  - **Google Gemini**：`gemini-helium`、`gemini-4-neon`、`gemini-4-carbon`、`gemini-3.5-flash-lite`
+  - **Anthropic Claude**：`claude-haiku-5-5`、`claude-sonnet-5-6`、`claude-opus-5-6`
+  - **SiliconFlow**：`deepseek-ai/DeepSeek-V4.1-Flash`、`deepseek-ai/DeepSeek-V4-Pro`、`Qwen/Qwen3.8-27B`、`zai-org/GLM-5.3-Flash`
+  - **Groq**：`openai/gpt-oss-120b`、`openai/gpt-oss-20b`、`qwen/qwen3.8-27b`、`llama-3.3-70b-versatile`
+  - **Ollama（本地）**：`qwen3.5:9b`、`qwen3.8:27b`、`qwen4:35b-a3b`、`gemma3:12b`
+- **存量配置无感升级（`schemaVersion 1 -> 2`）**：旧版本覆盖升级后，所有内置预设服务的推荐模型列表会自动刷新至最新版，未改过的旧版默认模型名自动迁移至新版默认模型；已保存的 API Key、自定义接口地址、用户手动指定的模型名、自定义 AI 专家、术语表与本地生词本均原样保留。
+
+### 工程与验证
+- 新增单元测试 `tests/unit/provider-models-and-compat.test.ts`（覆盖正向请求、400 双向自愈与缓存复用、Gemini `thinkingLevel`、7 项预设清单与 `v1 -> v2` 配置迁移）与真实 Chromium 端到端测试 `Check 25`，47 项单元测试与 25 项 E2E 全绿通过。
+
 ## [1.0.4] - 2026-12-26
 
 ### 新增与体验改进
