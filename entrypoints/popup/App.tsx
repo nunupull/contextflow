@@ -34,6 +34,11 @@ import {
   isBackgroundToClientMessage,
   sendRuntimeMessage,
 } from '@/shared/messages';
+import {
+  isTranslatableWebUrl,
+  resolveTargetWebTab,
+  type TargetTabInfo,
+} from '@/shared/navigation-utils';
 import type {
   AiExpertId,
   CacheStats,
@@ -54,93 +59,6 @@ import {
 // ContextFlow AI 网页精翻 — 348px 零摩擦纯粹弹窗界面
 // 100% 专注网页双语 AI 精翻，零高度溢出、零横向滚动
 // ============================================================
-
-interface TargetTabInfo {
-  id?: number;
-  url: string;
-  title: string;
-  hostname: string;
-}
-
-function isTranslatableWebUrl(url?: string): boolean {
-  if (!url) return false;
-  return /^(https?|file):\/\//i.test(url.trim());
-}
-
-/**
- * 智能解析当前关联的网页标签页：
- * 1) 支持 `?tabId=` 显式指定（方便自动化测试与外部唤起）；
- * 2) 真实工具栏弹窗：取当前窗口 active http(s)/file 标签页；
- * 3) 独立标签页打开 popup.html 时：自动回溯同窗口/全局最近访问的 http(s)/file 网页标签页。
- */
-async function resolveTargetWebTab(): Promise<TargetTabInfo> {
-  if (typeof chrome === 'undefined' || !chrome.tabs) {
-    return { url: '', title: '', hostname: '' };
-  }
-
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const explicitId = Number(params.get('tabId'));
-    if (Number.isInteger(explicitId) && explicitId > 0 && chrome.tabs.get) {
-      const explicitTab = await chrome.tabs.get(explicitId).catch(() => null);
-      if (explicitTab) {
-        const url = explicitTab.url || '';
-        return {
-          id: explicitTab.id,
-          url,
-          title: explicitTab.title || '',
-          hostname: normalizeHostname(url),
-        };
-      }
-    }
-
-    const activeTabs = await chrome.tabs.query({
-      active: true,
-      currentWindow: true,
-    });
-    const active = activeTabs[0];
-    if (active && isTranslatableWebUrl(active.url)) {
-      const url = active.url || '';
-      return {
-        id: active.id,
-        url,
-        title: active.title || '',
-        hostname: normalizeHostname(url),
-      };
-    }
-
-    // 若当前聚焦页面是 chrome-extension://.../popup.html，查找窗口内最近的真实网页标签页
-    const windowTabs = await chrome.tabs.query({ currentWindow: true });
-    const webCandidates = windowTabs.filter((t) => isTranslatableWebUrl(t.url));
-    if (webCandidates.length > 0) {
-      webCandidates.sort(
-        (a, b) => (b.lastAccessed ?? b.index) - (a.lastAccessed ?? a.index),
-      );
-      const picked = webCandidates[0];
-      const url = picked.url || '';
-      return {
-        id: picked.id,
-        url,
-        title: picked.title || '',
-        hostname: normalizeHostname(url),
-      };
-    }
-
-    if (active) {
-      const url = active.url || '';
-      return {
-        id: active.id,
-        url,
-        title: active.title || '',
-        hostname: normalizeHostname(url),
-      };
-    }
-  } catch {
-    // 忽略受限标签查询异常
-  }
-
-  return { url: '', title: '', hostname: '' };
-}
 
 export const App: React.FC = () => {
   const [settings, setSettings] = useState<WebRefineSettings>(() =>

@@ -45,6 +45,12 @@ import {
   normalizeHostname,
 } from '@/shared/constants';
 import {
+  OPTIONS_TABS as TABS,
+  parseInitialTab,
+  parseUrlPatternList,
+  type OptionsTabId,
+} from '@/shared/navigation-utils';
+import {
   isBackgroundToClientMessage,
   sendRuntimeMessage,
 } from '@/shared/messages';
@@ -74,49 +80,6 @@ import {
 // ContextFlow AI 网页精翻 — 5 标签页扩展设置与个人生词本控制中心
 // Tab 1: 翻译服务 BYOK | Tab 2: AI 专家与术语 | Tab 3: 我的单词本 | Tab 4: 排版与交互 | Tab 5: 缓存与用量
 // ============================================================
-
-type OptionsTabId = 'byok' | 'experts' | 'wordbook' | 'display' | 'telemetry';
-
-const VALID_OPTIONS_TABS = new Set<OptionsTabId>([
-  'byok',
-  'experts',
-  'wordbook',
-  'display',
-  'telemetry',
-]);
-
-const TABS: readonly {
-  id: OptionsTabId;
-  label: string;
-}[] = [
-  { id: 'byok', label: '翻译服务' },
-  { id: 'experts', label: '领域术语' },
-  { id: 'wordbook', label: '单词本' },
-  { id: 'display', label: '排版与交互' },
-  { id: 'telemetry', label: '缓存与用量' },
-];
-
-function parseInitialTab(): OptionsTabId {
-  if (typeof window === 'undefined') return 'byok';
-  const queryRaw = new URLSearchParams(window.location.search)
-    .get('tab')
-    ?.trim();
-  if (queryRaw && VALID_OPTIONS_TABS.has(queryRaw as OptionsTabId)) {
-    return queryRaw as OptionsTabId;
-  }
-  const hashRaw = window.location.hash.replace(/^#/, '').trim();
-  if (hashRaw && VALID_OPTIONS_TABS.has(hashRaw as OptionsTabId)) {
-    return hashRaw as OptionsTabId;
-  }
-  return 'byok';
-}
-
-function parseUrlPatternList(raw: string): string[] {
-  return raw
-    .split(/[\n,，;；]+/)
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<OptionsTabId>(() =>
