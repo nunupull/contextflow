@@ -12,8 +12,9 @@
 | CF-006 | 已发布 | 评论区稳定性与视觉细节 | FT 展开评论后点击翻译导致评论区自动收起消失、Coral React 评论流与门户子框架漏翻，以及弹窗 DeepSeek 等服务商图标绘制粗糙 | 隔离 `uiHost` 指针与焦点事件防抽屉收起、禁止改写第三方 Shadow DOM React 子节点、穿透 `about:blank` 门户子框架并忽略 `#comments` 锚点失配、更换全部服务商标准品牌矢量图标（32 项单测 + E2E Check 23） | [v1.0.3](https://github.com/nunupull/contextflow/releases/tag/v1.0.3) |
 | CF-007 | 已发布 | Web 应用工作台小标签 | Figma 等现代 Web 应用侧栏选项卡、筛选下拉芯片、徽标、插件目录行与搜索框 `placeholder` 被长文防噪规则跳过导致无法翻译 | 新增零配置工作台自适应感知、结构化多槽位目录行与 `placeholder` 扫描、状态胶囊 `[小标签]` 开关、同批重复标签去重及紧凑防错位排版，长文页继续保持零导航干扰（42 项单测 + 10x 线性基准 + E2E Check 24） | [v1.0.4](https://github.com/nunupull/contextflow/releases/tag/v1.0.4) |
 | CF-008 | 已发布 | 模型协议兼容与预设目录 | OpenAI 新一代模型发送旧参数 `max_tokens` 触发 HTTP 400 导致连接测试与翻译失败，且全部 7 项内置预设模型列表停留在 GPT-4 时代 | 实现 `max_completion_tokens` 优先适配、HTTP 400 双向参数自愈协商与端点能力缓存、全部 7 项预设服务 2026 官方模型目录更新及 `schemaVersion 1 -> 2` 无感迁移（47 项单测 + E2E Check 25） | [v1.0.5](https://github.com/nunupull/contextflow/releases/tag/v1.0.5) |
-| CF-003 | 待验证 | 异常恢复 | 模型接口返回 `429` 或单批超时时，页面未翻译段落缺乏单独的局部点击重试入口 | 模拟单批请求超时，已成功段落保留译文，失败批次可局部重试而无需整页重翻 | 候选 v1.0.6 |
-| CF-005 | 待验证 | 升级保护 | 为本地生词本（`IndexedDB`）补充跨版本覆盖升级的导入导出与字段向后兼容专项测试 | 旧版种子数据库升级后词条数、原句快照、查词次数与词义留痕全部一致 | 候选 v1.0.6 / v1.2.0 |
+| CF-009 | 已发布 | 连接与推理延迟优化 | 代理链路下 OpenAI 测试连接延迟超过 2,000 ms（冷 TLS 握手、`gpt-6-luna` 被迫走 `reasoning_effort: 'low'` 隐藏推理、非流式尾包等待与 MV3 休眠丢失能力缓存） | 实现 `gpt-6-luna` / `gpt-5.4-mini` 默认 `reasoning_effort: 'none'` 与三阶自愈持久化、零 Token 悬停 TLS 预热及流式首包 TTFT 连接探测，并同步拆薄 `background.ts` / `options` / `popup`（53 项单测 + 200ms-VPN 基准 6x 提速 + E2E Check 25） | [v1.0.6](https://github.com/nunupull/contextflow/releases/tag/v1.0.6) |
+| CF-003 | 待验证 | 异常恢复 | 模型接口返回 `429` 或单批超时时，页面未翻译段落缺乏单独的局部点击重试入口 | 模拟单批请求超时，已成功段落保留译文，失败批次可局部重试而无需整页重翻 | 候选 v1.0.7 |
+| CF-005 | 待验证 | 升级保护 | 为本地生词本（`IndexedDB`）补充跨版本覆盖升级的导入导出与字段向后兼容专项测试 | 旧版种子数据库升级后词条数、原句快照、查词次数与词义留痕全部一致 | 候选 v1.0.7 / v1.2.0 |
 
 ## 新增用户反馈记录模板
 

@@ -2,6 +2,17 @@
 
 本项目遵循语义化版本规范：兼容问题修复递增修订号（如 `1.0.3`），向后兼容的体验或功能增强递增次版本号（如 `1.1.0`），涉及不兼容数据结构的调整递增主版本号（如 `2.0.0`）。
 
+## [1.0.6] - 2026-12-28
+
+### 延迟优化与连接提速
+- **GPT-6 Luna 与 GPT-5.4 Mini 无思考快通道（`reasoning_effort: 'none'`）**：为支持关闭隐藏思考链的 `gpt-6-luna` 与 `gpt-5.1+ / 5.2+ / 5.4+`（不含 `pro` / `codex` / `thinking`）默认关闭额外内部思考推理，同时保留 `gpt-6.1-terra`、`gpt-6.2-sol`、`gpt-6.3-astra` 与 `o1–o9` 的 `'low'` 档位。遇到中转站映射别名拒绝 `'none'` 时自动按 `'none' -> 'low' -> 省略` 协商并将结果持久化至 `chrome.storage.local`（剔除密钥与查询参数），避免 MV3 后台休眠重启后重复触发 `400` 往返。
+- **投机式零 Token TCP / TLS 连接预热**：在打开设置页、切换已配置的服务商、悬停「测试连接」、打开弹窗或悬停页内右侧「译」悬浮球时，于后台静默预建立并池化目标接口的 HTTP/2 TLS 连接（自带 25 秒冷却与并发去重，未填写密钥不发请求、零 Token 消耗），消除首次点击时约 3.5 次往返的冷握手延迟。
+- **流式首包（TTFT）连通性探测**：OpenAI 兼容、Google Gemini 与 Anthropic Claude 的「测试连接」改用流式接口并在校验首个合法生成事件（同时拦截 HTTP 200 内嵌错误）后立即结束等待，既严格核验密钥、余额、模型与参数兼容性，又省去尾包生成与统计延迟；OpenAI 与 Gemini 探测输出上限收敛至满足最小要求的 `16`（Anthropic 为 `4`），并自动兼容不支持 `stream` 参数的旧网关。
+
+### 工程与结构收敛
+- 将查词编排与弹窗/设置页导航辅助分别拆出至 `src/providers/lookup-orchestrator.ts` 与 `src/shared/navigation-utils.ts`，`entrypoints/background.ts`（`1273 -> 1000` 行）、`entrypoints/options/App.tsx`（`2688 -> 2669` 行）与 `entrypoints/popup/App.tsx`（`1053 -> 979` 行）单文件体积棘轮全部单向下调。
+- 新增 6 项延迟与故障注入测试（`tests/unit/llm-latency-and-prewarm.test.ts`）并扩展真实 Chromium 端到端测试 `Check 25`，53 项单元测试与 25 项 E2E 全绿通过。从 `1.0.0`～`1.0.5` 覆盖升级后全部配置与生词本原样保留。
+
 ## [1.0.5] - 2026-12-27
 
 ### 修复与兼容升级

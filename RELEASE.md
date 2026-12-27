@@ -41,7 +41,7 @@ npm run verify:release
 
 ## 4. 每轮发布结束留存四行记录
 
-- **本轮版本与发布链接**：`v1.0.5`（`https://github.com/nunupull/contextflow/releases/tag/v1.0.5`）
-- **这次解决了哪一个实际问题**：解决 OpenAI 新一代模型及兼容中转接口在「测试连接」与翻译时因 `max_tokens` / `temperature` 参数不兼容触发 `HTTP 400` 的问题，并按官方文档更新全部 7 项预设服务的 2026 年底现行模型目录与旧配置无感升级迁移。
-- **哪项验证已通过，哪项尚未验证**：47 项单元测试、25 项真实 Chromium Playwright E2E（含 Check 25 严格 `max_completion_tokens` 校验与未知别名 400 双向自愈）、`verify:release`、单文件复杂度棘轮及工作区健康/分发审计全绿；对非标准第三方网关的私有自定义错误文案若未包含参数名提示，仍需依赖用户手动调整接口地址或模型参数。
-- **下一轮日常使用要观察的一个现象**：观察覆盖升级后各类真实中转站与新发布模型首次协商的延迟表现，以及长时段高并发阅读时的单批局部重试需求。
+- **本轮版本与发布链接**：`v1.0.6`（`https://github.com/nunupull/contextflow/releases/tag/v1.0.6`）
+- **这次解决了哪一个实际问题**：消除 `v1.0.5` 在 200ms 代理环境下连接 OpenAI 耗时超 `2,000 ms` 的三大非物理开销（冷 TLS 握手、`gpt-6-luna` / `gpt-5.4-mini` 误启用 `reasoning_effort: 'low'` 隐藏推理、非流式尾包等待与 MV3 休眠丢弃能力缓存），将连接探测压至接近单次 RTT 物理下限并同步提速实际翻译响应。
+- **哪项验证已通过，哪项尚未验证**：53 项单元测试、200ms 代理链路比例基准对比（`bench-harness.mjs` P50 `6.03x` / P99 `5.90x`）、25 项真实 Chromium Playwright E2E（含预热 `GET /models` 与 SSE 首包提前退出）、`verify:release`、收紧后的单文件棘轮与工作区健康/分发审计全绿；实际公网延迟仍受用户代理节点到海外计算集群的物理单程往返时间制约。
+- **下一轮日常使用要观察的一个现象**：观察开启悬停预热与 `reasoning_effort: 'none'` 后，用户实际在长文外刊上按下 `Alt+A` 时的首屏出字等待时间，评估是否推进 Pre-Flight 预热与段落流式逐槽渲染。
