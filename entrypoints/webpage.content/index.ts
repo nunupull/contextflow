@@ -30,6 +30,14 @@ import {
 } from '../../src/core';
 import { ensureShadowRootBilingualStyle } from './shadow-style';
 import {
+  clearTranslatedDomNodesInRoots,
+  formatPlaceholderDisplay,
+  prioritizeViewportBlocks,
+  removeUiLabelBlocksInRoots,
+  restoreTranslatedPlaceholdersInRoots,
+  syncAllTranslatedPlaceholdersInRoots,
+} from './placeholder-and-restore-dom';
+import {
   IGNORED_CLICK_ANCESTOR_SELECTOR,
   appendBoldHighlightedExample,
   applyOrUpdateWordTrace,
@@ -977,13 +985,6 @@ export function mountContextFlowWebpageEngine(): void {
     }
   }
 
-  function formatPlaceholderDisplay(orig: string, trans: string): string {
-    if (state.displayMode === 'translation-only') {
-      return trans;
-    }
-    return `${orig} · ${trans}`;
-  }
-
   function injectPlaceholderTranslation(
     item: TranslatablePlaceholder,
     translatedRaw: string,
@@ -998,7 +999,7 @@ export function mountContextFlowWebpageEngine(): void {
     }
     el.setAttribute('data-cf-placeholder-trans', cleanTrans);
     el.setAttribute('data-cf-placeholder-translated', '1');
-    el.setAttribute('placeholder', formatPlaceholderDisplay(orig, cleanTrans));
+    el.setAttribute('placeholder', formatPlaceholderDisplay(orig, cleanTrans, state.displayMode));
     if (!translatedElements.has(el)) {
       translatedElements.add(el);
       translatedElementCount += 1;
@@ -1006,64 +1007,17 @@ export function mountContextFlowWebpageEngine(): void {
   }
 
   function syncAllTranslatedPlaceholdersMode(): void {
-    for (const root of getAllSearchRoots()) {
-      const inputs = root.querySelectorAll('[data-cf-placeholder-translated="1"]');
-      for (let i = 0; i < inputs.length; i++) {
-        const el = inputs[i];
-        const orig = el.getAttribute('data-cf-orig-placeholder');
-        const trans = el.getAttribute('data-cf-placeholder-trans');
-        if (orig && trans) {
-          el.setAttribute('placeholder', formatPlaceholderDisplay(orig, trans));
-        }
-      }
-    }
+    syncAllTranslatedPlaceholdersInRoots(getAllSearchRoots(), state.displayMode);
   }
 
   function restoreTranslatedPlaceholders(): number {
-    let restored = 0;
-    for (const root of getAllSearchRoots()) {
-      const inputs = root.querySelectorAll('[data-cf-placeholder-translated="1"]');
-      for (let i = 0; i < inputs.length; i++) {
-        const el = inputs[i];
-        const orig = el.getAttribute('data-cf-orig-placeholder');
-        if (orig !== null) {
-          el.setAttribute('placeholder', orig);
-        }
-        el.removeAttribute('data-cf-orig-placeholder');
-        el.removeAttribute('data-cf-placeholder-trans');
-        el.removeAttribute('data-cf-placeholder-translated');
-        restored += 1;
-      }
-    }
-    return restored;
+    return restoreTranslatedPlaceholdersInRoots(getAllSearchRoots());
   }
 
   function removeUiLabelTranslationsOnly(): void {
-    let removed = 0;
-    for (const root of getAllSearchRoots()) {
-      const uiBlocks = root.querySelectorAll('[data-cf-ui-label="1"]');
-      for (let i = 0; i < uiBlocks.length; i++) {
-        const el = uiBlocks[i] as HTMLElement;
-        const injected = el.querySelectorAll('font.cf-web-trans[data-cf-injected="1"]');
-        for (let k = 0; k < injected.length; k++) {
-          injected[k].remove();
-        }
-        el.removeAttribute('data-cf-translated');
-        el.removeAttribute('data-cf-block-id');
-        el.removeAttribute('data-cf-block-mode');
-        el.removeAttribute('data-cf-layout');
-        el.removeAttribute('data-cf-ui-label');
-        el.removeAttribute('data-cf-rail-host');
-        if (el.dataset) {
-          delete el.dataset.cfOrigFs;
-          delete el.dataset.cfOrigLh;
-          delete el.dataset.cfOrigColor;
-        }
-        translatedElements.delete(el);
-        removed += 1;
-      }
-    }
-    removed += restoreTranslatedPlaceholders();
+    const roots = getAllSearchRoots();
+    const removed =
+      removeUiLabelBlocksInRoots(roots, translatedElements) + restoreTranslatedPlaceholders();
     if (removed > 0) {
       translatedElementCount = Math.max(0, translatedElementCount - removed);
       state.translatedBlocks = Math.max(0, state.translatedBlocks - removed);
@@ -1150,35 +1104,7 @@ export function mountContextFlowWebpageEngine(): void {
     }
     stopMutationWatcher();
 
-    for (const root of getAllSearchRoots()) {
-      const injectedNodes = root.querySelectorAll('[data-cf-injected="1"]');
-      for (let i = 0; i < injectedNodes.length; i++) {
-        injectedNodes[i].remove();
-      }
-
-      const markedBlocks = root.querySelectorAll('[data-cf-translated]');
-      for (let i = 0; i < markedBlocks.length; i++) {
-        const mb = markedBlocks[i] as HTMLElement;
-        mb.removeAttribute('data-cf-translated');
-        mb.removeAttribute('data-cf-block-id');
-        mb.removeAttribute('data-cf-block-mode');
-        mb.removeAttribute('data-cf-layout');
-        mb.removeAttribute('data-cf-ui-label');
-        mb.removeAttribute('data-cf-rail-host');
-        if (mb.dataset) {
-          delete mb.dataset.cfOrigFs;
-          delete mb.dataset.cfOrigLh;
-          delete mb.dataset.cfOrigColor;
-        }
-      }
-
-      if (root !== document) {
-        const shadowStyles = root.querySelectorAll('style[data-cf-shadow-style="1"]');
-        for (let i = 0; i < shadowStyles.length; i++) {
-          shadowStyles[i].remove();
-        }
-      }
-    }
+    clearTranslatedDomNodesInRoots(getAllSearchRoots(), document);
     restoreTranslatedPlaceholders();
     unwrapOrphanInlineProseRuns(document);
     translatedElements = new WeakSet<HTMLElement>();
@@ -1198,26 +1124,6 @@ export function mountContextFlowWebpageEngine(): void {
     applyDocumentThemeAttributes();
     renderStatusPill();
     renderFloatingBall();
-  }
-
-  function prioritizeViewportBlocks(blocks: TranslatableBlock[]): TranslatableBlock[] {
-    const vh = window.innerHeight || 800;
-    const inView: TranslatableBlock[] = [];
-    const rest: TranslatableBlock[] = [];
-
-    for (const block of blocks) {
-      try {
-        const rect = block.element.getBoundingClientRect();
-        if (rect.bottom >= -120 && rect.top <= vh + 520) {
-          inView.push(block);
-        } else {
-          rest.push(block);
-        }
-      } catch {
-        inView.push(block);
-      }
-    }
-    return [...inView, ...rest];
   }
 
   async function translateBlockQueue(
