@@ -43,6 +43,7 @@ import {
   mountSelectionTranslatePopover,
   runAutoTraceWordbookOnDocument,
 } from './auto-trace-and-selection-dom';
+import { createFloatingBallDockDom, isDocumentFullscreen } from './floating-ball-dom';
 import {
   IGNORED_CLICK_ANCESTOR_SELECTOR,
   appendBoldHighlightedExample,
@@ -529,11 +530,6 @@ export function mountContextFlowWebpageEngine(): void {
     }
   }
 
-  function isDocumentFullscreen(): boolean {
-    const docAny = document as Document & { webkitFullscreenElement?: Element | null };
-    return Boolean(document.fullscreenElement || docAny.webkitFullscreenElement);
-  }
-
   function hideFloatingBallGlobally(): void {
     settings.display.floatingBall = false;
     if (floatDockEl) {
@@ -564,141 +560,40 @@ export function mountContextFlowWebpageEngine(): void {
     const host = ensureUiHost();
     if (!floatDockEl || !floatDockEl.isConnected || !floatBallEl || !floatBallEl.isConnected) {
       if (floatDockEl) floatDockEl.remove();
-
-      floatDockEl = document.createElement('div');
-      floatDockEl.className = 'cf-web-float-dock notranslate';
-      floatDockEl.setAttribute('data-cf-host', '1');
-      floatDockEl.setAttribute('data-testid', 'cf-web-float-dock');
-
-      floatBallEl = document.createElement('button');
-      floatBallEl.type = 'button';
-      floatBallEl.className = 'cf-web-float-ball notranslate';
-      floatBallEl.setAttribute('data-cf-host', '1');
-      floatBallEl.setAttribute('data-testid', 'cf-web-float-ball');
-      floatBallEl.setAttribute('title', '翻译或还原当前网页 (Alt+A)');
-      floatBallEl.textContent = '译';
-
-      const hideBtn = document.createElement('button');
-      hideBtn.type = 'button';
-      hideBtn.className = 'cf-web-float-hide notranslate';
-      hideBtn.setAttribute('data-cf-host', '1');
-      hideBtn.setAttribute('data-testid', 'cf-web-float-hide');
-      hideBtn.setAttribute('title', '隐藏悬浮球（可在扩展弹窗底部重新开启）');
-      hideBtn.setAttribute('aria-label', '隐藏悬浮球');
-      hideBtn.textContent = '×';
-      hideBtn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
-      hideBtn.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        hideFloatingBallGlobally();
-      });
-
-      let dragging = false;
-      let moved = false;
-      let startX = 0;
-      let startY = 0;
-      let startTop = 0;
-
-      const handleFloatMouseEnter = () => {
-        if (pillPeekHideTimer !== null) {
-          clearTimeout(pillPeekHideTimer);
-          pillPeekHideTimer = null;
-        }
-        if (state.active && statusPillEl) {
-          statusPillEl.setAttribute('data-peek', '1');
-        } else if (!state.active) {
-          void sendRuntimeMessage({ type: 'PREWARM_LLM' });
-          if (floatHoverPreflightTimer !== null) clearTimeout(floatHoverPreflightTimer);
-          floatHoverPreflightTimer = setTimeout(() => {
+      const created = createFloatingBallDockDom({
+        host,
+        onHideGlobally: hideFloatingBallGlobally,
+        onToggleClick: () => handleUserToggleTrigger('float-ball'),
+        onMouseEnter: () => {
+          if (pillPeekHideTimer !== null) {
+            clearTimeout(pillPeekHideTimer);
+            pillPeekHideTimer = null;
+          }
+          if (state.active && statusPillEl) {
+            statusPillEl.setAttribute('data-peek', '1');
+          } else if (!state.active) {
+            void sendRuntimeMessage({ type: 'PREWARM_LLM' });
+            if (floatHoverPreflightTimer !== null) clearTimeout(floatHoverPreflightTimer);
+            floatHoverPreflightTimer = setTimeout(() => {
+              floatHoverPreflightTimer = null;
+              triggerSpeculativePagePreflight();
+            }, 160);
+          }
+        },
+        onMouseLeave: () => {
+          if (floatHoverPreflightTimer !== null) {
+            clearTimeout(floatHoverPreflightTimer);
             floatHoverPreflightTimer = null;
-            triggerSpeculativePagePreflight();
-          }, 160);
-        }
-      };
-
-      const handleFloatMouseLeave = () => {
-        if (floatHoverPreflightTimer !== null) {
-          clearTimeout(floatHoverPreflightTimer);
-          floatHoverPreflightTimer = null;
-        }
-        if (pillPeekHideTimer !== null) clearTimeout(pillPeekHideTimer);
-        pillPeekHideTimer = setTimeout(() => {
-          pillPeekHideTimer = null;
-          statusPillEl?.removeAttribute('data-peek');
-        }, 600);
-      };
-
-      floatDockEl.addEventListener('mouseenter', handleFloatMouseEnter);
-      floatDockEl.addEventListener('mouseleave', handleFloatMouseLeave);
-      floatBallEl.addEventListener('mouseenter', handleFloatMouseEnter);
-      floatBallEl.addEventListener('mouseleave', handleFloatMouseLeave);
-
-      floatBallEl.addEventListener('mousedown', (e) => {
-        // 保持焦点留在页面原有评论抽屉/弹窗内部，防止焦点移出触发 focus-trap 自动收起抽屉
-        e.preventDefault();
-        e.stopPropagation();
+          }
+          if (pillPeekHideTimer !== null) clearTimeout(pillPeekHideTimer);
+          pillPeekHideTimer = setTimeout(() => {
+            pillPeekHideTimer = null;
+            statusPillEl?.removeAttribute('data-peek');
+          }, 600);
+        },
       });
-
-      floatBallEl.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        if (!floatDockEl || !floatBallEl || e.button !== 0) return;
-        dragging = true;
-        moved = false;
-        startX = e.clientX;
-        startY = e.clientY;
-        startTop = floatDockEl.getBoundingClientRect().top;
-        floatDockEl.setAttribute('data-dragging', '1');
-        try {
-          floatBallEl.setPointerCapture(e.pointerId);
-        } catch {
-          // ignore synthetic pointer events in headless tests
-        }
-      });
-
-      floatBallEl.addEventListener('pointermove', (e) => {
-        if (!dragging || !floatDockEl) return;
-        const dy = e.clientY - startY;
-        const dx = e.clientX - startX;
-        if (Math.abs(dy) > 5 || Math.abs(dx) > 8) {
-          moved = true;
-        }
-        if (Math.abs(dy) > 5) {
-          const clampedTop = Math.max(48, Math.min(window.innerHeight - 64, startTop + dy));
-          floatDockEl.style.top = `${clampedTop}px`;
-        }
-      });
-
-      floatBallEl.addEventListener('pointerup', (e) => {
-        if (!dragging) return;
-        dragging = false;
-        floatDockEl?.removeAttribute('data-dragging');
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
-        try {
-          floatBallEl?.releasePointerCapture(e.pointerId);
-        } catch {
-          // ignore
-        }
-        // 向右拖拽推入屏幕边缘同样可快捷隐藏
-        if (dx > 20 && Math.abs(dy) < 28) {
-          moved = false;
-          hideFloatingBallGlobally();
-        }
-      });
-
-      floatBallEl.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (moved) {
-          moved = false;
-          return;
-        }
-        handleUserToggleTrigger('float-ball');
-      });
-
-      floatDockEl.appendChild(floatBallEl);
-      floatDockEl.appendChild(hideBtn);
-      host.appendChild(floatDockEl);
+      floatDockEl = created.dockEl;
+      floatBallEl = created.ballEl;
     }
 
     if (isDocumentFullscreen()) {
