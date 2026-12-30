@@ -3997,7 +3997,7 @@ async function runBrowserE2E() {
           assert(curSettings?.ok, 'GET_SETTINGS failed in Check 26');
           const restoredProfiles = curSettings.data.llm.profiles.map((p) =>
             p.id === 'deepseek'
-              ? { ...p, baseUrl: mock.llmBaseUrl, apiKey: 'sk-valid-contextflow-e2e', model: 'deepseek-flash' }
+              ? { ...p, baseUrl: mock.llmBaseUrl, apiKey: 'mock-deepseek-e2e-token', model: 'deepseek-flash' }
               : p,
           );
           await sendBgMessage(helperExtPage, {

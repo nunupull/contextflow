@@ -2,6 +2,18 @@
 
 本项目遵循语义化版本规范：兼容问题修复递增修订号（如 `1.0.3`），向后兼容的体验或功能增强递增次版本号（如 `1.1.0`），涉及不兼容数据结构的调整递增主版本号（如 `2.0.0`）。
 
+## [1.0.7] - 2026-12-30
+
+### 实时翻译速度与流式首屏优化
+- **端到端 SSE 流式逐段即时上屏**：为 OpenAI 兼容、Google Gemini（`:streamGenerateContent?alt=sse`）与 Anthropic Claude 补齐真流式 `chatStream()`，新增单遍 `O(N)` 增量 JSON 槽位扫描器（`src/core/json-stream-slots.ts`）。每个段落译文在模型流式吐出闭合引号的瞬间即通过后台增量消息（`WEBPAGE_BATCH_STREAM_DELTA`）实时渲染到网页中，不再等待整批 8 段全部生成完毕。
+- **消除全文预分析串行白屏（后台 Singleflight + 40ms 缓存窗口首屏并行冲刺）**：在打开弹窗或悬停页内「译」按钮 160ms 时对长文静默预跑全文语义分析（后台按缓存键并发去重，不重复计费）；正式点击翻译时，若预分析未在 40ms 内命中本地缓存，则立即并行启动首屏前 3 段的流式冲刺，预分析完成后仅对命中新增锁定术语或切换领域专家的段落原地修正，未冲突段落自动回填 IndexedDB 缓存，刷新页面继续保持 0 次 API 调用。同时将预分析输出上限收敛为更精炼的摘要与最多 10 条核心术语（`maxTokens: 1200`），并提高点词 AI 语境补全的输出上限（`768 / 900`）防止推理模型截断 JSON。
+- **Google Gemini 思考配置分级退避与 MV3 持久化缓存**：修复部分 Gemini 模型拒绝 `thinkingLevel: 'minimal'` 或 `thinkingBudget: 0` 返回 `HTTP 400` 时直接删除 `thinkingConfig` 导致回落默认 `HIGH` 深度思考的问题。现改为 `'minimal' -> 'low' -> 省略`（Gemini 3/4/Helium）与 `0 -> 128 -> 省略`（Gemini 2.5，其中 `gemini-2.5-pro` 直接从 `128` 起步）分级退避，并将生效档位持久化至 `chrome.storage.local`（`cf_learned_gemini_caps_v1`，零 API Key 与查询参数泄漏），重启扩展后首请求直通。
+- **自适应分批、轻量预热与深度推理模型速度提示**：正文批次改为 `3 -> 5 -> 8` 阶梯扩容并将默认并发提升至 `4`，压缩 `<translate_json>` 请求体空白；TLS 连接预热改用单模型轻量接口 `/models/{model}`，`UPDATE_SETTINGS` 改为非阻塞后台标签页广播；设置页在选中高延迟深度推理模型（如 `gpt-6.3-astra`、`gemini-4-carbon`、`gemini-2.5-pro`）时显示不遮挡界面的速度提示条与一键切换快速模型按钮。
+
+### 工程与验证
+- 先行完成纯结构拆分（提取 `src/components/TelemetryCacheTab.tsx`、`src/providers/tab-bridge.ts`、`entrypoints/webpage.content/placeholder-and-restore-dom.ts` 与 `entrypoints/webpage.content/auto-trace-and-selection-dom.ts`），三个历史大文件净行数全部下降并收紧棘轮水位：`entrypoints/background.ts`（`1000 -> 952` 行）、`entrypoints/options/App.tsx`（`2669 -> 2468` 行）、`entrypoints/webpage.content/index.ts`（`3517 -> 3389` 行）。
+- 新增三层单元测试 `tests/unit/streaming-sprint-and-gemini-caps.test.ts`（含 200ms 代理链路 `>= 6x` 首段上屏提速基准与 Gemini 400 分级退避/UTF-8 跨包流式故障注入）及真实 Chromium 端到端测试 `Check 26`（验证 480ms 慢预分析下首段 159ms 即流式上屏、刷新 0 请求回填缓存及重推理模型一键切换），59 项单元测试与 26 项 E2E 全绿通过。从 `1.0.0`～`1.0.6` 覆盖升级后全部配置、缓存与生词本原样保留。
+
 ## [1.0.6] - 2026-12-28
 
 ### 延迟优化与连接提速
