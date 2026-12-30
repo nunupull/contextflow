@@ -57,6 +57,15 @@ export function isTranslatableWebUrl(url?: string): boolean {
   return /^(https?|file):\/\//i.test(url.trim());
 }
 
+export function resolveToggleCommandAction(
+  forceAction: 'toggle' | 'start' | 'restore' | undefined,
+  isActive: boolean,
+): 'start' | 'restore' {
+  if (forceAction === 'restore') return 'restore';
+  if (forceAction === 'start') return 'start';
+  return isActive ? 'restore' : 'start';
+}
+
 /**
  * 智能解析当前关联的网页标签页：
  * 1) 支持 `?tabId=` 显式指定（方便自动化测试与外部唤起）；

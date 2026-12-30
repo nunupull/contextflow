@@ -12,6 +12,27 @@ import { ProviderError } from './errors';
 export const CONTENT_SCRIPT_JS_FILE = 'content-scripts/webpage.js';
 export const CONTENT_SCRIPT_CSS_FILE = 'content-scripts/webpage.css';
 
+const tabBatchAbortControllers = new Map<number, AbortController>();
+
+export function getOrCreateTabBatchSignal(tabId?: number): AbortSignal | undefined {
+  if (typeof tabId !== 'number') return undefined;
+  let ctrl = tabBatchAbortControllers.get(tabId);
+  if (!ctrl || ctrl.signal.aborted) {
+    ctrl = new AbortController();
+    tabBatchAbortControllers.set(tabId, ctrl);
+  }
+  return ctrl.signal;
+}
+
+export function abortTabTranslationBatches(tabId?: number): void {
+  if (typeof tabId !== 'number') return;
+  const ctrl = tabBatchAbortControllers.get(tabId);
+  if (ctrl) {
+    tabBatchAbortControllers.delete(tabId);
+    ctrl.abort();
+  }
+}
+
 export function isInjectableWebUrl(url?: string): boolean {
   if (!url) return false;
   return /^https?:\/\//i.test(url.trim());

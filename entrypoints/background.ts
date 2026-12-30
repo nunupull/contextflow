@@ -25,9 +25,11 @@ import {
 } from '../src/providers/lookup-orchestrator';
 import { handleSelectionOrWordbookMessage } from '../src/providers/selection-and-wordbook-handlers';
 import {
+  abortTabTranslationBatches,
   broadcastSettingsToAllTabs,
   broadcastToExtensionViews,
   broadcastWordbookUpdated,
+  getOrCreateTabBatchSignal,
   isInjectableWebUrl,
   resolveTargetTab,
   sendCommandToTabWithSelfHealing,
@@ -35,7 +37,12 @@ import {
   updateExtensionBadge,
 } from '../src/providers/tab-bridge';
 
-export { isInjectableWebUrl, sendCommandToTabWithSelfHealing, stripUrlHash };
+export {
+  abortTabTranslationBatches,
+  isInjectableWebUrl,
+  sendCommandToTabWithSelfHealing,
+  stripUrlHash,
+};
 import {
   createIdleTabTranslateState,
   getActiveLlmProfile,
@@ -104,9 +111,22 @@ export async function handleToggleTabTranslate(params: {
   }
 
   const existingState = tabStates.get(tab.id);
+  const existingIsActive = Boolean(
+    existingState?.active ||
+      existingState?.phase === 'analyzing' ||
+      existingState?.phase === 'translating',
+  );
   const isRestoring =
     params.forceAction === 'restore' ||
-    (params.forceAction !== 'start' && Boolean(existingState?.active));
+    (params.forceAction !== 'start' && existingIsActive);
+  const effectiveAction: 'toggle' | 'start' | 'restore' =
+    params.forceAction === 'start' || params.forceAction === 'restore'
+      ? params.forceAction
+      : existingState
+        ? isRestoring
+          ? 'restore'
+          : 'start'
+        : 'toggle';
 
   // 启动精翻前率先校验当前大模型是否已填写 API Key（Ollama/本地网关除外）
   if (!isRestoring && !isLlmProfileConfigured(activeProfile)) {
@@ -116,10 +136,14 @@ export async function handleToggleTabTranslate(params: {
     );
   }
 
+  if (effectiveAction === 'restore') {
+    abortTabTranslationBatches(tab.id);
+  }
+
   try {
     const ack = await sendCommandToTabWithSelfHealing(tab.id, {
       type: 'WEBPAGE_TOGGLE_COMMAND',
-      forceAction: params.forceAction ?? 'toggle',
+      forceAction: effectiveAction,
       displayMode: params.displayMode,
       theme: params.theme,
     });
@@ -129,6 +153,9 @@ export async function handleToggleTabTranslate(params: {
       url: ack.state.url || tab.url,
       updatedAt: Date.now(),
     };
+    if (!nextState.active) {
+      abortTabTranslationBatches(tab.id);
+    }
     tabStates.set(tab.id, nextState);
     updateExtensionBadge(tab.id, nextState.active);
     broadcastToExtensionViews({ type: 'TAB_STATE_UPDATED', state: nextState });
@@ -308,6 +335,9 @@ export async function handleClientMessage(
         };
         if (typeof tabId === 'number') {
           const prev = tabStates.get(tabId);
+          if (!reported.active) {
+            abortTabTranslationBatches(tabId);
+          }
           tabStates.set(tabId, reported);
           updateExtensionBadge(tabId, reported.active);
           if (reported.phase === 'ready' && prev?.phase !== 'ready') {
@@ -554,6 +584,7 @@ export async function handleClientMessage(
             precedingContext: msg.precedingContext,
             lookaheadContext: msg.lookaheadContext,
             temperature: settings.llm.temperature,
+            signal: getOrCreateTabBatchSignal(streamTabId),
             onPartialTranslations,
           });
 
@@ -600,14 +631,16 @@ export async function handleClientMessage(
             cachedTokens: batchOut.cachedTokens,
           });
         } catch (err) {
-          await recordLlmUsage({
-            providerId: profile.id,
-            inputTokens: 0,
-            outputTokens: 0,
-            cachedTokens: 0,
-            latencyMs: 0,
-            isError: true,
-          });
+          if (!isAbortLike(err)) {
+            await recordLlmUsage({
+              providerId: profile.id,
+              inputTokens: 0,
+              outputTokens: 0,
+              cachedTokens: 0,
+              latencyMs: 0,
+              isError: true,
+            });
+          }
           return toErrorResponse(err);
         }
       }
@@ -759,6 +792,7 @@ export function initBackgroundRuntime(): void {
 
   if (chrome.tabs?.onRemoved) {
     chrome.tabs.onRemoved.addListener((tabId) => {
+      abortTabTranslationBatches(tabId);
       tabStates.delete(tabId);
     });
   }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeftRight,
@@ -85,8 +85,13 @@ export const App: React.FC = () => {
 
   // 交互状态
   const [busyToggle, setBusyToggle] = useState(false);
+  const busyToggleRef = useRef(false);
+  const toggleSeqRef = useRef(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const [digestExpanded, setDigestExpanded] = useState(false);
+  const isTranslateActive = Boolean(
+    tabState.active || tabState.phase === 'analyzing' || tabState.phase === 'translating',
+  );
 
   const activeProfile = useMemo(
     () => getActiveLlmProfile(settings),
@@ -182,17 +187,18 @@ export const App: React.FC = () => {
     };
   }, [targetTab.id]);
 
-  // 翻译进行中时的轻量轮询兜底（隐藏时自动跳过）
+  // 翻译进行中时的轻量轮询兜底（隐藏或切换中自动跳过，防止旧轮询回写覆盖刚完成的还原状态）
   useEffect(() => {
-    if (!targetTab.id || (!tabState.active && tabState.phase !== 'analyzing' && tabState.phase !== 'translating')) return;
+    if (!targetTab.id || !isTranslateActive) return;
     const poll = async () => {
-      if (document.hidden) return;
+      if (document.hidden || busyToggleRef.current) return;
+      const seqAtStart = toggleSeqRef.current;
       const [stateRes, telemetryRes, cacheRes] = await Promise.all([
         sendRuntimeMessage({ type: 'GET_TAB_TRANSLATE_STATE', tabId: targetTab.id, url: targetTab.url, title: targetTab.title }),
         sendRuntimeMessage({ type: 'GET_TELEMETRY' }),
         sendRuntimeMessage({ type: 'GET_CACHE_STATS' }),
       ]);
-      if (stateRes.ok) setTabState(stateRes.data);
+      if (stateRes.ok && toggleSeqRef.current === seqAtStart) setTabState(stateRes.data);
       if (telemetryRes.ok) setTelemetry(telemetryRes.data);
       if (cacheRes.ok) setCacheStats(cacheRes.data);
     };
@@ -200,7 +206,7 @@ export const App: React.FC = () => {
     document.addEventListener('visibilitychange', onVis);
     const timer = window.setInterval(() => { void poll(); }, 650);
     return () => { document.removeEventListener('visibilitychange', onVis); window.clearInterval(timer); };
-  }, [targetTab.id, targetTab.url, targetTab.title, tabState.active, tabState.phase]);
+  }, [targetTab.id, targetTab.url, targetTab.title, isTranslateActive]);
 
   const applySettingsPatch = useCallback(
     async (patch: DeepPartial<WebRefineSettings>) => {
@@ -340,18 +346,22 @@ export const App: React.FC = () => {
     if (busyToggle) return;
     setActionError(null);
 
-    if (!isProviderReady) {
+    const shouldRestore = isTranslateActive;
+    if (!shouldRestore && !isProviderReady) {
       setActionError(
         `尚未填写 ${activeProfile.name} API Key，请直接在上方输入框粘贴密钥后即可精翻网页。`,
       );
       return;
     }
 
+    toggleSeqRef.current += 1;
+    busyToggleRef.current = true;
     setBusyToggle(true);
     try {
       const res = await sendRuntimeMessage({
         type: 'TOGGLE_TAB_TRANSLATE',
         tabId: targetTab.id,
+        forceAction: shouldRestore ? 'restore' : 'start',
         displayMode: settings.display.mode,
         theme: settings.display.theme,
       });
@@ -364,6 +374,7 @@ export const App: React.FC = () => {
         setActionError(res.data.state.error);
       }
     } finally {
+      busyToggleRef.current = false;
       setBusyToggle(false);
     }
   };
@@ -662,18 +673,18 @@ export const App: React.FC = () => {
           data-testid="cf-translate-btn"
           disabled={busyToggle}
           onMouseEnter={() => {
-            if (!tabState.active && isProviderReady) {
+            if (!isTranslateActive && isProviderReady) {
               void sendRuntimeMessage({ type: 'PREWARM_LLM' });
             }
           }}
           onClick={() => void handleToggleTranslate()}
           className={`flex h-[39px] w-full shrink-0 cursor-pointer items-center justify-center gap-[8px] rounded-[8px] px-[12px] text-[13.5px] font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0284C7] disabled:opacity-60 ${
-            tabState.active
+            isTranslateActive
               ? 'border border-[var(--cf-teal-border)] bg-[var(--cf-teal-bg)] text-[var(--cf-teal-ink)]'
               : 'cf-brand-gradient text-white shadow-[0_3px_10px_rgba(2,132,199,0.22)]'
           }`}
         >
-          {tabState.active ? (
+          {isTranslateActive ? (
             <>
               <RotateCcw className="h-[15px] w-[15px] shrink-0" />
               <span>还原网页原文 (Alt+A)</span>

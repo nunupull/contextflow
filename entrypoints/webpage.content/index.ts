@@ -73,6 +73,7 @@ import {
   sendRuntimeMessage,
   type ContentCommandAck,
 } from '../../src/shared/messages';
+import { resolveToggleCommandAction } from '../../src/shared/navigation-utils';
 import type {
   DictionaryEntry,
   DictionaryTriggerMode,
@@ -110,6 +111,7 @@ export function mountContextFlowWebpageEngine(): void {
 
   let settings: WebRefineSettings = createDefaultSettings();
   let runEpoch = 0;
+  let initialPassCompleted = false;
   let activeAbortController: AbortController | null = null;
   let mutationObserver: MutationObserver | null = null;
   let mutationTimer: ReturnType<typeof setTimeout> | null = null;
@@ -876,6 +878,7 @@ export function mountContextFlowWebpageEngine(): void {
 
   function restoreOriginalDom(): void {
     runEpoch += 1;
+    initialPassCompleted = false;
     activeStreamBatches.clear();
     if (activeAbortController) {
       activeAbortController.abort();
@@ -1475,6 +1478,7 @@ export function mountContextFlowWebpageEngine(): void {
         : [];
 
       if (allBlocks.length === 0 && allPlaceholders.length === 0) {
+        initialPassCompleted = true;
         state.phase = 'ready';
         state.totalBlocks = 0;
         state.translatedBlocks = 0;
@@ -1649,6 +1653,7 @@ export function mountContextFlowWebpageEngine(): void {
 
       if (epoch !== runEpoch || controller.signal.aborted) return;
 
+      initialPassCompleted = true;
       state.phase = 'ready';
       renderStatusPill();
       renderFloatingBall();
@@ -1697,6 +1702,7 @@ export function mountContextFlowWebpageEngine(): void {
     }
 
     runEpoch += 1;
+    initialPassCompleted = false;
     const currentEpoch = runEpoch;
     const preview = routeExpertHeuristic({
       url: window.location.href,
@@ -1819,9 +1825,16 @@ export function mountContextFlowWebpageEngine(): void {
   }
 
   function handleUserToggleTrigger(source: 'float-ball' | 'shortcut' = 'shortcut'): void {
-    if (state.active) {
-      // 若页面已完成首轮精翻，但用户刚展开评论抽屉（当前视口内出现全新的未翻译评论块）后点击了「译」，优先补翻新展开内容而非整页清空还原
-      if (triggerCatchUpForFreshViewportBlocks(source)) {
+    const isCurrentlyActive =
+      state.active || state.phase === 'analyzing' || state.phase === 'translating';
+    if (isCurrentlyActive) {
+      // 仅在首轮整页精翻完成后点击右侧悬浮「译」球时，优先补翻新展开的视口评论块；
+      // 快捷键 Alt+A 或首轮精翻进行中一律立即中止并还原网页原文
+      if (
+        source === 'float-ball' &&
+        initialPassCompleted &&
+        triggerCatchUpForFreshViewportBlocks('float-ball')
+      ) {
         return;
       }
       restoreOriginalDom();
@@ -2844,9 +2857,14 @@ export function mountContextFlowWebpageEngine(): void {
       }
 
       if (rawMsg.type === 'WEBPAGE_TOGGLE_COMMAND') {
-        const action = rawMsg.forceAction ?? (state.active ? 'restore' : 'start');
+        if (isSubframe && (!rawMsg.forceAction || rawMsg.forceAction === 'toggle')) {
+          return false;
+        }
+        const isCurrentlyActive =
+          state.active || state.phase === 'analyzing' || state.phase === 'translating';
+        const action = resolveToggleCommandAction(rawMsg.forceAction, isCurrentlyActive);
         if (action === 'restore') {
-          if (state.active) {
+          if (isCurrentlyActive || state.phase === 'error' || translatedElementCount > 0) {
             restoreOriginalDom();
             reportStateToBackground();
           }

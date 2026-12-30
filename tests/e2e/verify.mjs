@@ -4109,6 +4109,125 @@ async function runBrowserE2E() {
         }
       },
     );
+
+    // --------------------------------------------------------
+    // Check 27: Popup [还原网页原文 (Alt+A)] Click & Floating Ball Mid-Translation Cancel/Restore (/slow-stream-article)
+    // --------------------------------------------------------
+    await runCheck(
+      'Check 27: Mid-Translation Popup [还原网页原文 (Alt+A)] & Floating Ball Cancel/Restore (0 ghost re-injections across 650ms poll)',
+      async () => {
+        const page = await context.newPage();
+        const popupPage = await context.newPage();
+        const errors = attachErrorCollector(page);
+        try {
+          await sendBgMessage(helperExtPage, { type: 'CLEAR_CACHE' });
+          mock.resetStats();
+
+          await page.setViewportSize({ width: 1280, height: 860 });
+          const url = `${mock.origin}/slow-stream-article?v=mid-restore`;
+          await page.goto(url, { waitUntil: 'domcontentloaded' });
+          await page.waitForSelector('#stream-h1', { timeout: 10000 });
+          await page.waitForTimeout(250);
+
+          const tabId = await findChromeTabIdByUrl(helperExtPage, url);
+          assert(typeof tabId === 'number', 'Could not resolve /slow-stream-article tabId');
+
+          await popupPage.setViewportSize({ width: 348, height: 540 });
+          await popupPage.goto(
+            `chrome-extension://${extensionId}/popup.html?tabId=${tabId}`,
+            { waitUntil: 'domcontentloaded' },
+          );
+          await popupPage.waitForSelector('[data-testid="cf-translate-btn"]', { timeout: 10000 });
+
+          // 1) Click Translate in Popup -> wait until actively mid-translation (translating + >=1 streamed block)
+          await popupPage.locator('[data-testid="cf-translate-btn"]').click();
+          await waitForCondition(
+            async () => {
+              const info = await page.evaluate(() => ({
+                phase:
+                  document.querySelector('[data-testid="cf-web-status-pill"]')?.getAttribute('data-phase') || '',
+                injected: document.querySelectorAll('font.cf-web-trans[data-cf-injected="1"]').length,
+              }));
+              const btnText = (await popupPage.locator('[data-testid="cf-translate-btn"]').innerText()).trim();
+              return info.phase === 'translating' && info.injected >= 1 && btnText.includes('还原网页原文')
+                ? info
+                : false;
+            },
+            { timeoutMs: 5000, intervalMs: 20, label: 'mid-translation state with Popup restore button visible' },
+          );
+
+          // 2) Click [还原网页原文 (Alt+A)] inside Popup MID-TRANSLATION!
+          await popupPage.locator('[data-testid="cf-translate-btn"]').click();
+
+          await waitForCondition(
+            async () => {
+              const btnText = (await popupPage.locator('[data-testid="cf-translate-btn"]').innerText()).trim();
+              const injected = await page.locator('[data-cf-injected="1"]').count();
+              return btnText.includes('翻译当前网页') && injected === 0;
+            },
+            { timeoutMs: 3000, intervalMs: 25, label: 'Popup mid-translation restore immediate effect' },
+          );
+
+          // Wait 900ms across remaining slow SSE timers + Popup 650ms poll interval -> must stay 100% restored (0 ghost nodes)!
+          await page.waitForTimeout(900);
+          const afterWaitAudit = await page.evaluate(() => ({
+            injected: document.querySelectorAll('[data-cf-injected="1"]').length,
+            marked: document.querySelectorAll('[data-cf-translated]').length,
+            modeAttr: document.documentElement.getAttribute('data-cf-mode'),
+            pillExists: Boolean(document.querySelector('[data-testid="cf-web-status-pill"]')),
+          }));
+          const btnTextAfterWait = (
+            await popupPage.locator('[data-testid="cf-translate-btn"]').innerText()
+          ).trim();
+
+          assert(
+            afterWaitAudit.injected === 0 &&
+              afterWaitAudit.marked === 0 &&
+              afterWaitAudit.modeAttr === null &&
+              !afterWaitAudit.pillExists &&
+              btnTextAfterWait.includes('翻译当前网页'),
+            `Mid-translation Popup restore leaked ghost nodes or reverted UI: ${JSON.stringify({ afterWaitAudit, btnTextAfterWait })}`,
+          );
+
+          // 3) Start again and click the in-page floating "译" ball MID-TRANSLATION -> must restore immediately!
+          await sendBgMessage(helperExtPage, { type: 'CLEAR_CACHE' });
+          await page.bringToFront();
+          await page.locator('[data-testid="cf-web-float-ball"]').click();
+          await waitForCondition(
+            async () =>
+              page.evaluate(() => {
+                const phase =
+                  document.querySelector('[data-testid="cf-web-status-pill"]')?.getAttribute('data-phase') || '';
+                const injected = document.querySelectorAll('font.cf-web-trans[data-cf-injected="1"]').length;
+                return phase === 'translating' && injected >= 1;
+              }),
+            { timeoutMs: 5000, intervalMs: 20, label: 'second mid-translation run for float-ball restore' },
+          );
+
+          await page.locator('[data-testid="cf-web-float-ball"]').click();
+          await waitForCondition(
+            async () =>
+              page.evaluate(
+                () =>
+                  document.querySelectorAll('[data-cf-injected="1"]').length === 0 &&
+                  !document.querySelector('[data-testid="cf-web-status-pill"]'),
+              ),
+            { timeoutMs: 3000, intervalMs: 25, label: 'float-ball mid-translation restore' },
+          );
+          await page.waitForTimeout(500);
+          const ghostAfterFloatRestore = await page.locator('[data-cf-injected="1"]').count();
+          assert(
+            ghostAfterFloatRestore === 0 && errors.pageErrors.length === 0,
+            `Float-ball mid-translation restore left ghost nodes or errors: ghost=${ghostAfterFloatRestore}, errors=${errors.pageErrors.join(' | ')}`,
+          );
+
+          return 'Popup [还原网页原文] & float-ball mid-translation cancel/restore verified (0 ghost nodes across 900ms SSE+poll window)';
+        } finally {
+          await popupPage.close().catch(() => {});
+          await page.close().catch(() => {});
+        }
+      },
+    );
   } finally {
     if (context) {
       await context.close().catch(() => {});

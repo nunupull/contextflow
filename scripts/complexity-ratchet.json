@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "defaultMaxLines": 800,
   "legacyCeilings": {
-    "entrypoints/background.ts": 952,
+    "entrypoints/background.ts": 828,
     "entrypoints/options/App.tsx": 2468,
-    "entrypoints/popup/App.tsx": 979,
-    "entrypoints/webpage.content/index.ts": 3389,
+    "entrypoints/popup/App.tsx": 815,
+    "entrypoints/webpage.content/index.ts": 3302,
     "src/core/block-scanner.ts": 1497,
     "src/providers/dictionary.ts": 921
   }
