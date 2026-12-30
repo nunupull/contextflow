@@ -2,6 +2,17 @@
 
 本项目遵循语义化版本规范：兼容问题修复递增修订号（如 `1.0.3`），向后兼容的体验或功能增强递增次版本号（如 `1.1.0`），涉及不兼容数据结构的调整递增主版本号（如 `2.0.0`）。
 
+## [1.0.8] - 2026-12-30
+
+### 修复
+- **修复弹窗「还原网页原文 (Alt+A)」、浏览器快捷键与右键菜单点不动的问题**：修复内容脚本中 `rawMsg.forceAction ?? (...)` 将后台下发的 `forceAction: 'toggle'` 误判为继续启动而非还原的缺陷；同时为弹窗按钮补齐显式 `forceAction: 'restore' | 'start'` 与防 650ms 轮询回写覆盖的代次守卫，并在未填写 API Key 时也允许正常还原已译页面。
+- **修复整页翻译中途按 `Alt+A` 或点右侧悬浮「译」球无法立即取消还原的问题**：引入 `initialPassCompleted` 区分首轮翻译与完成后增量评论补翻；现在在翻译进行到一半（如 `100/212 段`）时按 `Alt+A` 或点悬浮球都会立刻中止并还原原文，同时完整保留整页翻译完成后在评论抽屉点击悬浮球原地补翻新评论的能力。
+- **后台按标签页即时中止在途 SSE 流与子框架同步防错位**：在后台为每个标签页维护独立 `AbortController`，点击还原或关闭标签页时立即中断 Service Worker 中仍在流式传输的大模型 HTTP 请求（节省 Token 且不误记为接口报错），并阻止滞后流式增量向已还原页面回写幽灵译文，子框架仅响应明确的 `start` / `restore` 指令避免与主框架反向错位。
+
+### 工程与验证
+- 先行完成纯结构拆分（提取 `src/components/PopupQuickControls.tsx`、`src/providers/selection-and-wordbook-handlers.ts` 与 `entrypoints/webpage.content/floating-ball-dom.ts`），三份存量大文件棘轮水位同步下调：`entrypoints/popup/App.tsx`（`979 -> 815` 行）、`entrypoints/background.ts`（`952 -> 828` 行）、`entrypoints/webpage.content/index.ts`（`3389 -> 3302` 行）。
+- 新增三层回归测试 `tests/unit/restore-and-midstream-abort.test.ts` 与真实 Chromium 端到端测试 `Check 27`，62 项单元测试与 27 项 E2E 全绿通过。从 `1.0.0`～`1.0.7` 覆盖升级后全部配置、缓存与生词本原样保留。
+
 ## [1.0.7] - 2026-12-30
 
 ### 实时翻译速度与流式首屏优化

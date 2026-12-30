@@ -14,8 +14,9 @@
 | CF-008 | 已发布 | 模型协议兼容与预设目录 | OpenAI 新一代模型发送旧参数 `max_tokens` 触发 HTTP 400 导致连接测试与翻译失败，且全部 7 项内置预设模型列表停留在 GPT-4 时代 | 实现 `max_completion_tokens` 优先适配、HTTP 400 双向参数自愈协商与端点能力缓存、全部 7 项预设服务 2026 官方模型目录更新及 `schemaVersion 1 -> 2` 无感迁移（47 项单测 + E2E Check 25） | [v1.0.5](https://github.com/nunupull/contextflow/releases/tag/v1.0.5) |
 | CF-009 | 已发布 | 连接与推理延迟优化 | 代理链路下 OpenAI 测试连接延迟超过 2,000 ms（冷 TLS 握手、`gpt-6-luna` 被迫走 `reasoning_effort: 'low'` 隐藏推理、非流式尾包等待与 MV3 休眠丢失能力缓存） | 实现 `gpt-6-luna` / `gpt-5.4-mini` 默认 `reasoning_effort: 'none'` 与三阶自愈持久化、零 Token 悬停 TLS 预热及流式首包 TTFT 连接探测，并同步拆薄 `background.ts` / `options` / `popup`（53 项单测 + 200ms-VPN 基准 6x 提速 + E2E Check 25） | [v1.0.6](https://github.com/nunupull/contextflow/releases/tag/v1.0.6) |
 | CF-010 | 已发布 | 整页翻译首屏延迟与流式提速 | 接入 Google Gemini 与 OpenAI API 实际翻译网页时首屏等待过久（串行 Pre-Flight 阻塞、整批 8 段非流式干等、Gemini 400 回落默认 `HIGH` 深度思考且无持久化缓存、重推理模型缺少速度提示） | 实现三家适配器 SSE `chatStream` + 增量 JSON 槽位实时上屏、40ms 缓存窗口首屏并行冲刺与冲突修正/缓存回填、Gemini 思考配置分级退避持久化缓存、单模型预热及设置页重推理模型一键切换提示（59 项单测 + 200ms-VPN `>= 6x` 首段提速基准 + E2E Check 26） | [v1.0.7](https://github.com/nunupull/contextflow/releases/tag/v1.0.7) |
-| CF-003 | 待验证 | 异常恢复 | 模型接口返回 `429` 或单批超时时，页面未翻译段落缺乏单独的局部点击重试入口 | 模拟单批请求超时，已成功段落保留译文，失败批次可局部重试而无需整页重翻 | 候选 v1.0.8 |
-| CF-005 | 待验证 | 升级保护 | 为本地生词本（`IndexedDB`）补充跨版本覆盖升级的导入导出与字段向后兼容专项测试 | 旧版种子数据库升级后词条数、原句快照、查词次数与词义留痕全部一致 | 候选 v1.0.8 / v1.2.0 |
+| CF-011 | 已发布 | 还原交互与翻译中途取消 | 点击弹窗「还原网页原文 (Alt+A)」、按浏览器 `Alt+A` 快捷键、点右键菜单或在长页翻译中途点悬浮「译」球均无法还原，且后台在途流式请求未被中止 | 修复 `forceAction: 'toggle'` 解析与弹窗显式 `restore` + 轮询代次守卫、限制评论补翻仅在首轮 `ready` 后对悬浮球生效、接入按标签页粒度的后台 SSE `AbortController` 实时中止在途流（62 项单测 + E2E Check 27） | [v1.0.8](https://github.com/nunupull/contextflow/releases/tag/v1.0.8) |
+| CF-003 | 待验证 | 异常恢复 | 模型接口返回 `429` 或单批超时时，页面未翻译段落缺乏单独的局部点击重试入口 | 模拟单批请求超时，已成功段落保留译文，失败批次可局部重试而无需整页重翻 | 候选 v1.0.9 |
+| CF-005 | 待验证 | 升级保护 | 为本地生词本（`IndexedDB`）补充跨版本覆盖升级的导入导出与字段向后兼容专项测试 | 旧版种子数据库升级后词条数、原句快照、查词次数与词义留痕全部一致 | 候选 v1.0.9 / v1.2.0 |
 
 ## 新增用户反馈记录模板
 
