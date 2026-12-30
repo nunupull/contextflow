@@ -287,6 +287,36 @@ function renderMultilingualFrJaHtml() {
 </html>`;
 }
 
+function renderSlowStreamArticleHtml() {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Slow Streaming Latency Benchmark Essay</title>
+  <meta name="description" content="Testing parallel first-screen viewport sprint and incremental SSE JSON slot rendering." />
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; line-height: 1.72; }
+    main { max-width: 760px; margin: 36px auto; padding: 0 24px 64px; }
+    article { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 32px 38px; }
+    h1 { font-size: 28px; margin: 0 0 18px; }
+    p { font-size: 17px; margin: 18px 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <article id="slow-stream-article">
+      <h1 id="stream-h1">Streaming First-Screen Translation Under High Network Latency</h1>
+      <p id="stream-p1">Incremental JSON slot streaming allows readers to see the opening paragraph immediately instead of waiting for the entire batch response.</p>
+      <p id="stream-p2">Running the first-screen viewport sprint in parallel with full-page semantic pre-flight removes several seconds of blank waiting time.</p>
+      <p id="stream-p3">Subsequent paragraphs reuse the warm TLS tunnel and byte-identical static system prefix for maximum prefix cache efficiency.</p>
+      <p id="stream-p4">Once translation finishes, conflict-free sprint segments are backfilled into IndexedDB so reloading the page costs zero API calls.</p>
+      <p id="stream-p5">Clean architecture ensures high-latency cross-border links still feel responsive on every article.</p>
+    </article>
+  </main>
+</body>
+</html>`;
+}
+
 function renderCustomExpertHtml() {
   return `<!doctype html>
 <html lang="en">
@@ -1532,6 +1562,12 @@ export async function startMockServer() {
         return;
       }
 
+      if (pathname === '/slow-stream-article') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(renderSlowStreamArticleHtml());
+        return;
+      }
+
       if (pathname === '/ft-coral-page') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(renderFtCoralPageHtml());
@@ -1579,7 +1615,7 @@ export async function startMockServer() {
         return;
       }
 
-      if (pathname.endsWith('/models')) {
+      if (/\/models(?:\/[^/]+)?$/.test(pathname)) {
         stats.prewarmRequests += 1;
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(
@@ -1796,6 +1832,10 @@ export async function startMockServer() {
           timestamp: Date.now(),
         });
 
+        const isSlowStream =
+          /slow-stream-article|Slow Streaming Latency Benchmark/i.test(userMsg) ||
+          /Slow Streaming Latency Benchmark/i.test(sysMsg);
+
         if (kind === 'healthcheck' && body.stream === true) {
           res.writeHead(200, {
             'Content-Type': 'text/event-stream; charset=utf-8',
@@ -1817,6 +1857,110 @@ export async function startMockServer() {
             }
           }, 350);
           res.on('close', () => clearTimeout(tailTimer));
+          return;
+        }
+
+        if (kind === 'preflight' && isSlowStream) {
+          setTimeout(() => {
+            if (res.writableEnded) return;
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(
+              JSON.stringify({
+                id: `chatcmpl-cf-${stats.totalLlmRequests}`,
+                object: 'chat.completion',
+                created: Math.floor(Date.now() / 1000),
+                model,
+                choices: [{ index: 0, message: { role: 'assistant', content: responseContent }, finish_reason: 'stop' }],
+                usage: { prompt_tokens: 420, completion_tokens: 90, total_tokens: 510 },
+              }),
+            );
+          }, 480);
+          return;
+        }
+
+        if (kind === 'batch' && body.stream === true) {
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache',
+            Connection: 'keep-alive',
+          });
+          let parsedOut = null;
+          try {
+            parsedOut = JSON.parse(responseContent);
+          } catch {
+            parsedOut = null;
+          }
+          const entries = parsedOut && typeof parsedOut === 'object' ? Object.entries(parsedOut) : [];
+          const writeDelta = (text) => {
+            if (res.writableEnded) return;
+            res.write(
+              `data: ${JSON.stringify({
+                id: `chatcmpl-cf-${stats.totalLlmRequests}`,
+                object: 'chat.completion.chunk',
+                model,
+                choices: [{ index: 0, delta: { content: text } }],
+              })}\n\n`,
+            );
+          };
+          const finishStream = () => {
+            if (res.writableEnded) return;
+            res.write(
+              `data: ${JSON.stringify({
+                id: `chatcmpl-cf-${stats.totalLlmRequests}`,
+                object: 'chat.completion.chunk',
+                model,
+                choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+                usage: {
+                  prompt_tokens: 760,
+                  completion_tokens: 210,
+                  total_tokens: 970,
+                  prompt_cache_hit_tokens: cachedTokens,
+                  prompt_tokens_details: { cached_tokens: cachedTokens },
+                },
+              })}\n\n`,
+            );
+            res.write('data: [DONE]\n\n');
+            res.end();
+          };
+
+          if (isSlowStream && entries.length > 0) {
+            const timers = [];
+            entries.forEach(([k, v], idx) => {
+              const prefix = idx === 0 ? '{' : ',';
+              const suffix = idx === entries.length - 1 ? '}' : '';
+              const piece = `${prefix}${JSON.stringify(k)}:${JSON.stringify(v)}${suffix}`;
+              const delayMs = idx === 0 ? 15 : 15 + idx * 140;
+              timers.push(
+                setTimeout(() => {
+                  writeDelta(piece);
+                  if (idx === entries.length - 1) finishStream();
+                }, delayMs),
+              );
+            });
+            res.on('close', () => timers.forEach((t) => clearTimeout(t)));
+            return;
+          }
+
+          if (entries.length > 1) {
+            const mid = Math.ceil(entries.length / 2);
+            const firstHalf =
+              '{' +
+              entries
+                .slice(0, mid)
+                .map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v)}`)
+                .join(',') +
+              ',';
+            const secondHalf =
+              entries
+                .slice(mid)
+                .map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v)}`)
+                .join(',') + '}';
+            writeDelta(firstHalf);
+            writeDelta(secondHalf);
+          } else {
+            writeDelta(responseContent);
+          }
+          finishStream();
           return;
         }
 

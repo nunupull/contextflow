@@ -23,7 +23,11 @@ import {
   DEFAULT_LLM_HEALTHCHECK_TIMEOUT_MS,
   executeWithLlmHardTimeout,
 } from './request-guard';
-import { consumeFirstValidSseOrJsonHealthResponse } from './sse-probe';
+import {
+  consumeFirstValidSseOrJsonHealthResponse,
+  extractPayloadErrorDetail,
+  readSseDataEvents,
+} from './sse-probe';
 
 export const ANTHROPIC_API_VERSION = '2023-06-01';
 
@@ -71,15 +75,12 @@ export class AnthropicLlmProvider implements LlmProviderAdapter {
     return `${rawBase}/v1/messages`;
   }
 
-  public async chat(
-    options: LlmChatOptions & { timeoutMs?: number },
-  ): Promise<LlmChatResult> {
-    const model = this.profile.model.trim();
-    assertLlmProfileReady(this.profile, model);
-
-    const url = this.getEndpoint();
+  private buildHeadersAndBody(
+    options: LlmChatOptions,
+    model: string,
+    stream: boolean,
+  ): { headers: Record<string, string>; body: Record<string, unknown> } {
     const apiKey = this.profile.apiKey.trim();
-
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'anthropic-version': ANTHROPIC_API_VERSION,
@@ -120,6 +121,7 @@ export class AnthropicLlmProvider implements LlmProviderAdapter {
           : 4096,
       temperature: options.temperature ?? 0.1,
       messages: chatMessages,
+      ...(stream ? { stream: true } : {}),
     };
 
     if (systemMessages.length > 0) {
@@ -132,6 +134,17 @@ export class AnthropicLlmProvider implements LlmProviderAdapter {
       }));
     }
 
+    return { headers, body };
+  }
+
+  public async chat(
+    options: LlmChatOptions & { timeoutMs?: number },
+  ): Promise<LlmChatResult> {
+    const model = this.profile.model.trim();
+    assertLlmProfileReady(this.profile, model);
+
+    const url = this.getEndpoint();
+    const { headers, body } = this.buildHeadersAndBody(options, model, false);
     const timeoutMs = options.timeoutMs ?? this.defaultTimeoutMs;
     const startedAt = Date.now();
 
@@ -185,6 +198,151 @@ export class AnthropicLlmProvider implements LlmProviderAdapter {
         };
       },
     });
+  }
+
+  public async chatStream(
+    options: LlmChatOptions & { timeoutMs?: number },
+  ): Promise<LlmChatResult> {
+    const model = this.profile.model.trim();
+    assertLlmProfileReady(this.profile, model);
+
+    const url = this.getEndpoint();
+    const { headers, body } = this.buildHeadersAndBody(options, model, true);
+    const timeoutMs = options.timeoutMs ?? this.defaultTimeoutMs;
+    const startedAt = Date.now();
+    let fallbackToNonStream = false;
+
+    const result = await executeWithLlmHardTimeout({
+      timeoutMs,
+      callerSignal: options.signal,
+      networkErrorMessage: '无法连接到 Anthropic Claude 接口，请检查网络设置。',
+      run: async (signal) => {
+        const response = await this.fetchImpl(url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+          signal,
+        });
+
+        if (response.status === 400) {
+          const detail = await safeReadErrorBody(response);
+          if (/\bstream\b/i.test(detail)) {
+            fallbackToNonStream = true;
+            return null;
+          }
+          throw mapLlmHttpError(response, detail, this.profile.name);
+        }
+
+        if (!response.ok) {
+          const detail = await safeReadErrorBody(response);
+          throw mapLlmHttpError(response, detail, this.profile.name);
+        }
+
+        const contentType = (response.headers?.get('content-type') || '').toLowerCase();
+        if (!contentType.includes('text/event-stream') || !response.body) {
+          let data: AnthropicMessagesResponse;
+          try {
+            data = (await response.json()) as AnthropicMessagesResponse;
+          } catch (err) {
+            throw new ProviderError({
+              code: 'LLM_BAD_RESPONSE',
+              message: 'Anthropic Claude 返回了非法的 JSON 响应。',
+              retryable: true,
+              detail: err instanceof Error ? err.message : String(err),
+            });
+          }
+          const rawText = (data.content ?? [])
+            .filter((b) => !b.type || b.type === 'text')
+            .map((b) => (typeof b.text === 'string' ? b.text : ''))
+            .join('');
+          const content = stripReasoningBlocks(rawText);
+          if (content) options.onTextDelta?.(content, content);
+          const usage = data.usage;
+          return {
+            content,
+            inputTokens:
+              (usage?.input_tokens ?? 0) +
+              (usage?.cache_creation_input_tokens ?? 0) +
+              (usage?.cache_read_input_tokens ?? 0),
+            outputTokens: usage?.output_tokens ?? 0,
+            cachedTokens: usage?.cache_read_input_tokens ?? 0,
+            model: data.model || model,
+            latencyMs: Math.max(1, Date.now() - startedAt),
+          };
+        }
+
+        let rawAccum = '';
+        let resolvedModel = model;
+        let inputTokens = 0;
+        let outputTokens = 0;
+        let cachedTokens = 0;
+
+        await readSseDataEvents(response, (payload) => {
+          let frame: Record<string, unknown>;
+          try {
+            frame = JSON.parse(payload) as Record<string, unknown>;
+          } catch {
+            return;
+          }
+          if (frame.type === 'error' || frame.error) {
+            throw new ProviderError({
+              code: 'LLM_BAD_RESPONSE',
+              message: 'Anthropic Claude 流式响应返回错误。',
+              detail: extractPayloadErrorDetail(frame.error ?? frame),
+              retryable: true,
+            });
+          }
+          if (frame.type === 'message_start' && frame.message && typeof frame.message === 'object') {
+            const msgObj = frame.message as {
+              model?: string;
+              usage?: AnthropicMessagesResponse['usage'];
+            };
+            if (msgObj.model) resolvedModel = msgObj.model;
+            if (msgObj.usage) {
+              const u = msgObj.usage;
+              inputTokens =
+                (u.input_tokens ?? 0) +
+                (u.cache_creation_input_tokens ?? 0) +
+                (u.cache_read_input_tokens ?? 0);
+              cachedTokens = u.cache_read_input_tokens ?? 0;
+              if (typeof u.output_tokens === 'number') outputTokens = u.output_tokens;
+            }
+          } else if (
+            frame.type === 'content_block_delta' &&
+            frame.delta &&
+            typeof frame.delta === 'object'
+          ) {
+            const deltaObj = frame.delta as { type?: string; text?: string };
+            if (deltaObj.type === 'text_delta' && typeof deltaObj.text === 'string' && deltaObj.text) {
+              rawAccum += deltaObj.text;
+              options.onTextDelta?.(deltaObj.text, stripReasoningBlocks(rawAccum));
+            }
+          } else if (frame.type === 'message_delta' && frame.usage && typeof frame.usage === 'object') {
+            const u = frame.usage as { output_tokens?: number };
+            if (typeof u.output_tokens === 'number') outputTokens = u.output_tokens;
+          }
+        });
+
+        return {
+          content: stripReasoningBlocks(rawAccum),
+          inputTokens,
+          outputTokens,
+          cachedTokens,
+          model: resolvedModel,
+          latencyMs: Math.max(1, Date.now() - startedAt),
+        };
+      },
+    });
+
+    if (fallbackToNonStream || !result) {
+      const nonStreamRes = await this.chat(options);
+      if (nonStreamRes.content) {
+        options.onTextDelta?.(nonStreamRes.content, nonStreamRes.content);
+      }
+      return nonStreamRes;
+    }
+
+    return result;
   }
 
   public async healthCheck(signal?: AbortSignal): Promise<HealthCheckResult> {

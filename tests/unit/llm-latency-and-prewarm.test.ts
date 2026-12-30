@@ -203,7 +203,7 @@ describe('Tier 2 (Realistic 200ms-VPN Scaled Benchmark): Cold+Low+NonStream vs P
         socketWarm = true;
       }
       await sleep(24);
-      if (target.endsWith('/models')) {
+      if (target.includes('/models')) {
         return makeJsonResponse({ object: 'list', data: [{ id: 'gpt-6-luna' }] });
       }
       const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
@@ -455,7 +455,7 @@ describe('Tier 3 (Worst/Adversarial Fault Injection): 400 Escalation, MV3 Storag
       ),
     );
     expect(parallel.every((p) => p.warmed)).toBe(true);
-    expect(calls).toEqual(['https://api.openai.com/v1/models']);
+    expect(calls).toEqual(['https://api.openai.com/v1/models/gpt-6-luna']);
 
     // 3) Within cooldown window -> 0 extra network calls; after cooldown -> warms again
     const within = await prewarmLlmConnection(configured, {
@@ -492,7 +492,7 @@ describe('Tier 3 (Worst/Adversarial Fault Injection): 400 Escalation, MV3 Storag
       },
       { fetchImpl: mockFetch, now: () => nowMs },
     );
-    expect(calls[2]).toBe('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1');
+    expect(calls[2]).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-helium');
     expect(calls[3]).toBe('https://api.anthropic.com/v1/models?limit=1');
 
     const failFetch = (async () => {

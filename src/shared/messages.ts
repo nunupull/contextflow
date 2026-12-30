@@ -61,6 +61,8 @@ export type ClientToBackgroundMessage =
     }
   | {
       type: 'WEBPAGE_TRANSLATE_BATCH';
+      batchId?: string;
+      skipCacheWrite?: boolean;
       url: string;
       title?: string;
       sourceLang?: string;
@@ -69,6 +71,14 @@ export type ClientToBackgroundMessage =
       precedingContext?: Array<{ source: string; translation: string }>;
       items: Array<{ id: string; text: string }>;
       lookaheadContext?: string[];
+    }
+  | {
+      type: 'BACKFILL_SEGMENT_CACHE';
+      url: string;
+      sourceLang?: string;
+      targetLang?: string;
+      digest?: SemanticDigest;
+      entries: Array<{ maskedText: string; translation: string }>;
     }
   | {
       type: 'TRANSLATE_SELECTION';
@@ -142,6 +152,7 @@ const CLIENT_TO_BG_TYPES = new Set<string>([
   'TOGGLE_TAB_TRANSLATE',
   'WEBPAGE_PREFLIGHT',
   'WEBPAGE_TRANSLATE_BATCH',
+  'BACKFILL_SEGMENT_CACHE',
   'TRANSLATE_SELECTION',
   'TAB_STATE_REPORT',
   'GET_TELEMETRY',
@@ -174,7 +185,13 @@ export type BackgroundToClientMessage =
     }
   | { type: 'SETTINGS_UPDATED'; settings: WebRefineSettings }
   | { type: 'TAB_STATE_UPDATED'; state: WebpageTranslateState }
-  | { type: 'WORDBOOK_UPDATED'; stats: WordbookStats };
+  | { type: 'WORDBOOK_UPDATED'; stats: WordbookStats }
+  | {
+      type: 'WEBPAGE_BATCH_STREAM_DELTA';
+      batchId: string;
+      translations: Record<string, string>;
+    }
+  | { type: 'PREWARM_TAB_PREFLIGHT' };
 
 const BG_TO_CLIENT_TYPES = new Set<string>([
   'PING_CONTENT_SCRIPT',
@@ -182,6 +199,8 @@ const BG_TO_CLIENT_TYPES = new Set<string>([
   'SETTINGS_UPDATED',
   'TAB_STATE_UPDATED',
   'WORDBOOK_UPDATED',
+  'WEBPAGE_BATCH_STREAM_DELTA',
+  'PREWARM_TAB_PREFLIGHT',
 ]);
 
 export interface ContentCommandAck {
@@ -217,6 +236,7 @@ export interface ClientResponseMap {
   TOGGLE_TAB_TRANSLATE: { ok: true; state: WebpageTranslateState };
   WEBPAGE_PREFLIGHT: SemanticDigest;
   WEBPAGE_TRANSLATE_BATCH: WebBatchTranslateResponse;
+  BACKFILL_SEGMENT_CACHE: { stored: number };
   TRANSLATE_SELECTION: SelectionTranslateResult;
   TAB_STATE_REPORT: { ok: true };
   GET_TELEMETRY: UsageTelemetry;

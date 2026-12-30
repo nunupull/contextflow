@@ -10,12 +10,14 @@ import './style.css';
 import {
   buildWordLookupPayload,
   collectAccessibleSubroots,
+  computeAdaptiveBatchStep,
   computeNonOccludingDictCardPosition,
   createHoverPrewarmController,
   extractCleanSelectionText,
   extractConciseWordGloss,
   extractPageSemanticSkeleton,
   extractWordAtOffset,
+  findSprintReconcileIds,
   normalizeLookupWord,
   reconstructTranslatedDom,
   routeExpertHeuristic,
@@ -37,6 +39,10 @@ import {
   restoreTranslatedPlaceholdersInRoots,
   syncAllTranslatedPlaceholdersInRoots,
 } from './placeholder-and-restore-dom';
+import {
+  mountSelectionTranslatePopover,
+  runAutoTraceWordbookOnDocument,
+} from './auto-trace-and-selection-dom';
 import {
   IGNORED_CLICK_ANCESTOR_SELECTOR,
   appendBoldHighlightedExample,
@@ -114,6 +120,24 @@ export function mountContextFlowWebpageEngine(): void {
   const inFlightElements = new WeakSet<HTMLElement>();
   const memoryBlockTranslations = new Map<string, string>();
   let tabUiLabelsOverride: boolean | null = null;
+  let streamBatchSeq = 0;
+  let lastPrewarmedPreflightKey = '';
+  let floatHoverPreflightTimer: ReturnType<typeof setTimeout> | null = null;
+  const activeStreamBatches = new Map<
+    string,
+    {
+      epoch: number;
+      skipMemoryWrite: boolean;
+      itemsById: Map<
+        string,
+        {
+          memKey: string;
+          blocks: TranslatableBlock[];
+          placeholders: TranslatablePlaceholder[];
+        }
+      >;
+    }
+  >();
 
   const initialRoute = routeExpertHeuristic({
     url: window.location.href,
@@ -194,157 +218,7 @@ export function mountContextFlowWebpageEngine(): void {
   }
 
   async function runAutoTraceWordbookOnPage(): Promise<void> {
-    if (
-      !settings.dictionary.enabled ||
-      !settings.dictionary.wordTrace ||
-      !settings.dictionary.autoTraceWordbook
-    ) {
-      return;
-    }
-    const res = await sendRuntimeMessage({ type: 'WORDBOOK_LIST' });
-    if (
-      !res.ok ||
-      !settings.dictionary.enabled ||
-      !settings.dictionary.wordTrace ||
-      !settings.dictionary.autoTraceWordbook
-    ) {
-      return;
-    }
-
-    const learningEntries = (res.data.entries ?? []).filter((e) => e.status === 'learning');
-    if (learningEntries.length === 0) return;
-
-    const glossMap = new Map<
-      string,
-      { canonicalWord: string; gloss: string; isContextual: boolean }
-    >();
-    for (const item of learningEntries) {
-      const gloss = extractConciseWordGloss(item);
-      if (!gloss) continue;
-      const norm = normalizeLookupWord(item.word);
-      const isContextual = Boolean(item.contextualGloss || item.contextualMeaning);
-      if (norm) {
-        glossMap.set(norm, { canonicalWord: norm, gloss, isContextual });
-      }
-      if (item.rawQueriedWord) {
-        const rawNorm = normalizeLookupWord(item.rawQueriedWord);
-        if (rawNorm && !glossMap.has(rawNorm)) {
-          glossMap.set(rawNorm, {
-            canonicalWord: norm || rawNorm,
-            gloss,
-            isContextual,
-          });
-        }
-      }
-    }
-    if (glossMap.size === 0) return;
-
-    const blocks = scanTranslatableBlocks(document, {
-      targetLang: settings.translation.targetLang,
-    });
-    let totalAnnotated = 0;
-    const MAX_AUTO_TRACES_PER_PAGE = 64;
-    const MAX_AUTO_TRACES_PER_BLOCK = 2;
-
-    for (const block of blocks) {
-      if (totalAnnotated >= MAX_AUTO_TRACES_PER_PAGE) break;
-      const blockEl = block.element;
-      if (!blockEl || !blockEl.isConnected) continue;
-
-      const existingWordsInBlock = new Set<string>();
-      const existingTraces = blockEl.querySelectorAll('[data-cf-trace="1"]');
-      let blockTraceCount = existingTraces.length;
-      for (let i = 0; i < existingTraces.length; i++) {
-        const w = existingTraces[i].getAttribute('data-cf-word');
-        if (w) existingWordsInBlock.add(w.toLowerCase());
-      }
-      if (blockTraceCount >= MAX_AUTO_TRACES_PER_BLOCK) continue;
-
-      const textNodes: Text[] = [];
-      const collectText = (n: Node): void => {
-        if (n.nodeType === 3) {
-          const t = n as Text;
-          if (t.data && t.data.trim().length >= 2) {
-            textNodes.push(t);
-          }
-          return;
-        }
-        if (n.nodeType !== 1) return;
-        const el = n as Element;
-        if (
-          el.hasAttribute('data-cf-injected') ||
-          el.hasAttribute('data-cf-host') ||
-          el.hasAttribute('data-cf-trace') ||
-          el.hasAttribute('data-cf-gloss') ||
-          el.matches?.(IGNORED_CLICK_ANCESTOR_SELECTOR)
-        ) {
-          return;
-        }
-        for (let i = 0; i < el.childNodes.length; i++) {
-          collectText(el.childNodes[i]);
-        }
-      };
-      collectText(blockEl);
-
-      for (const initialTextNode of textNodes) {
-        if (
-          blockTraceCount >= MAX_AUTO_TRACES_PER_BLOCK ||
-          totalAnnotated >= MAX_AUTO_TRACES_PER_PAGE
-        ) {
-          break;
-        }
-        let workingNode: Text | null = initialTextNode;
-        while (
-          workingNode &&
-          workingNode.isConnected &&
-          blockTraceCount < MAX_AUTO_TRACES_PER_BLOCK &&
-          totalAnnotated < MAX_AUTO_TRACES_PER_PAGE
-        ) {
-          const content = workingNode.data;
-          const tokenRe =
-            /[A-Za-z\u00C0-\u024F\u0400-\u04FF\u30A0-\u30FF][A-Za-z\u00C0-\u024F\u0400-\u04FF\u30A0-\u30FF\u30FC'-]{1,47}/g;
-          let matchedHit: {
-            start: number;
-            end: number;
-            info: { canonicalWord: string; gloss: string; isContextual: boolean };
-          } | null = null;
-          let m: RegExpExecArray | null;
-          while ((m = tokenRe.exec(content)) !== null) {
-            const normToken = normalizeLookupWord(m[0]);
-            if (!normToken || existingWordsInBlock.has(normToken)) continue;
-            const hitInfo = glossMap.get(normToken);
-            if (hitInfo && !existingWordsInBlock.has(hitInfo.canonicalWord)) {
-              matchedHit = {
-                start: m.index,
-                end: m.index + m[0].length,
-                info: hitInfo,
-              };
-              break;
-            }
-          }
-          if (!matchedHit) break;
-
-          const r = document.createRange();
-          r.setStart(workingNode, matchedHit.start);
-          r.setEnd(workingNode, matchedHit.end);
-          const created = applyOrUpdateWordTrace({
-            word: matchedHit.info.canonicalWord,
-            range: r,
-            gloss: matchedHit.info.gloss,
-            traceStyle: settings.dictionary.traceStyle,
-            isContextual: matchedHit.info.isContextual,
-          });
-          if (!created) break;
-
-          existingWordsInBlock.add(matchedHit.info.canonicalWord);
-          blockTraceCount += 1;
-          totalAnnotated += 1;
-
-          const nextSib = created.nextSibling;
-          workingNode = nextSib && nextSib.nodeType === 3 ? (nextSib as Text) : null;
-        }
-      }
-    }
+    await runAutoTraceWordbookOnDocument({ getSettings: () => settings });
   }
 
   // 指针按压轨迹，用于区分精确单击与拖拽选词
@@ -734,10 +608,19 @@ export function mountContextFlowWebpageEngine(): void {
           statusPillEl.setAttribute('data-peek', '1');
         } else if (!state.active) {
           void sendRuntimeMessage({ type: 'PREWARM_LLM' });
+          if (floatHoverPreflightTimer !== null) clearTimeout(floatHoverPreflightTimer);
+          floatHoverPreflightTimer = setTimeout(() => {
+            floatHoverPreflightTimer = null;
+            triggerSpeculativePagePreflight();
+          }, 160);
         }
       };
 
       const handleFloatMouseLeave = () => {
+        if (floatHoverPreflightTimer !== null) {
+          clearTimeout(floatHoverPreflightTimer);
+          floatHoverPreflightTimer = null;
+        }
         if (pillPeekHideTimer !== null) clearTimeout(pillPeekHideTimer);
         pillPeekHideTimer = setTimeout(() => {
           pillPeekHideTimer = null;
@@ -1098,6 +981,7 @@ export function mountContextFlowWebpageEngine(): void {
 
   function restoreOriginalDom(): void {
     runEpoch += 1;
+    activeStreamBatches.clear();
     if (activeAbortController) {
       activeAbortController.abort();
       activeAbortController = null;
@@ -1126,19 +1010,77 @@ export function mountContextFlowWebpageEngine(): void {
     renderFloatingBall();
   }
 
+  function triggerSpeculativePagePreflight(): void {
+    if (
+      isSubframe ||
+      state.active ||
+      !settings.refine.enabled ||
+      !isLlmProfileConfigured(getActiveLlmProfile(settings))
+    ) {
+      return;
+    }
+    const key = `${window.location.href}|${settings.translation.targetLang}|${settings.refine.expertId}|${settings.llm.activeProfileId}`;
+    if (key === lastPrewarmedPreflightKey) return;
+    const baseBlocks = scanTranslatableBlocks(document, {
+      targetLang: settings.translation.targetLang,
+      includeUiLabels: false,
+    });
+    if (baseBlocks.length === 0) return;
+    const autoUi = shouldAutoEnableUiLabels(document, baseBlocks, document.body ?? document.documentElement);
+    const isCompactApp =
+      autoUi && baseBlocks.every((b) => b.layoutKind !== 'prose' || b.plainText.length < 80);
+    if (isCompactApp) return;
+
+    lastPrewarmedPreflightKey = key;
+    const skeleton = extractPageSemanticSkeleton(document, window.location.href, {
+      blocks: baseBlocks,
+      targetLang: settings.translation.targetLang,
+    });
+    void sendRuntimeMessage({
+      type: 'WEBPAGE_PREFLIGHT',
+      url: skeleton.url,
+      title: skeleton.title,
+      htmlLang: skeleton.htmlLang,
+      metaDescription: skeleton.metaDescription,
+      jsonLdTypes: skeleton.jsonLdTypes,
+      headings: skeleton.headings,
+      sampleText: skeleton.sampleText,
+      candidateTerms: skeleton.candidateTerms,
+      codeDensity: skeleton.codeDensity,
+      hasMath: skeleton.hasMath,
+      sourceLang: settings.translation.sourceLang,
+      targetLang: settings.translation.targetLang,
+    });
+  }
+
+  interface TranslateQueueOptions {
+    skipCacheWrite?: boolean;
+    skipMemoryWrite?: boolean;
+    allowOverwriteTranslated?: boolean;
+  }
+
+  interface QueueTranslatedRecord {
+    id: string;
+    maskedText: string;
+    plainText: string;
+    translation: string;
+    blocks: TranslatableBlock[];
+  }
+
   async function translateBlockQueue(
     blocksToProcess: TranslatableBlock[],
     epoch: number,
     digest: SemanticDigest | undefined,
     signal: AbortSignal,
     placeholdersToProcess: TranslatablePlaceholder[] = [],
-  ): Promise<void> {
+    queueOpts: TranslateQueueOptions = {},
+  ): Promise<QueueTranslatedRecord[]> {
     if (
       (blocksToProcess.length === 0 && placeholdersToProcess.length === 0) ||
       epoch !== runEpoch ||
       signal.aborted
     ) {
-      return;
+      return [];
     }
 
     // 页内 Singleflight 去重合并：同一批中重复出现的短标签（如 8 个 "By Figma"）仅占 1 个模型请求槽位
@@ -1153,19 +1095,28 @@ export function mountContextFlowWebpageEngine(): void {
 
     const uniqueEntries: UniqueBatchEntry[] = [];
     const entryByMemKey = new Map<string, UniqueBatchEntry>();
+    const completedRecords: QueueTranslatedRecord[] = [];
+    const skipMemoryWrite = Boolean(queueOpts.skipMemoryWrite);
+    const allowOverwrite = Boolean(queueOpts.allowOverwriteTranslated);
 
     const targetLang = settings.translation.targetLang;
     for (const block of blocksToProcess) {
-      if (block.element.hasAttribute('data-cf-translated') || inFlightElements.has(block.element)) {
+      if (
+        (!allowOverwrite && block.element.hasAttribute('data-cf-translated')) ||
+        inFlightElements.has(block.element)
+      ) {
         continue;
       }
       const serialized = serializeParagraphWithMasks(block.element);
       if (!serialized.maskedText.trim()) continue;
       const memKey = `${targetLang}|${state.resolvedExpertId || 'auto'}|${serialized.maskedText}`;
-      const memHit = settings.cache.enabled ? memoryBlockTranslations.get(memKey) : undefined;
+      const memHit =
+        settings.cache.enabled && !allowOverwrite ? memoryBlockTranslations.get(memKey) : undefined;
       if (memHit) {
+        const wasTranslated = block.element.hasAttribute('data-cf-translated');
         injectBlockTranslation(block, memHit);
-        state.translatedBlocks += 1;
+        block.element.dataset.cfLastTrans = memHit;
+        if (!wasTranslated) state.translatedBlocks += 1;
         state.cachedBlocks = (state.cachedBlocks ?? 0) + 1;
         continue;
       }
@@ -1197,8 +1148,9 @@ export function mountContextFlowWebpageEngine(): void {
       const memKey = `${targetLang}|${state.resolvedExpertId || 'auto'}|${ph.placeholderText}`;
       const memHit = settings.cache.enabled ? memoryBlockTranslations.get(memKey) : undefined;
       if (memHit) {
+        const wasTranslated = ph.element.hasAttribute('data-cf-placeholder-translated');
         injectPlaceholderTranslation(ph, memHit);
-        state.translatedBlocks += 1;
+        if (!wasTranslated) state.translatedBlocks += 1;
         state.cachedBlocks = (state.cachedBlocks ?? 0) + 1;
         continue;
       }
@@ -1221,19 +1173,15 @@ export function mountContextFlowWebpageEngine(): void {
     }
 
     renderStatusPill();
-    if (uniqueEntries.length === 0) return;
+    if (uniqueEntries.length === 0) return completedRecords;
 
     const baseBatchSize = Math.max(2, Math.min(16, settings.translation.batchSize || 8));
-    const concurrency = Math.max(1, Math.min(6, settings.translation.concurrency || 3));
+    const concurrency = Math.max(1, Math.min(6, settings.translation.concurrency || 4));
 
-    // 自适应微标签打包：连续短标签（均长 <= 36 字符）最多每批打包 20 个，单次请求完成整块面板翻译
     const batches: Array<UniqueBatchEntry[]> = [];
     let cursor = 0;
     while (cursor < uniqueEntries.length) {
-      const probe = uniqueEntries.slice(cursor, cursor + 20);
-      const avgLen =
-        probe.reduce((sum, item) => sum + item.maskedText.length, 0) / Math.max(1, probe.length);
-      const step = avgLen <= 36 ? Math.min(20, Math.max(baseBatchSize, 16)) : baseBatchSize;
+      const step = computeAdaptiveBatchStep(uniqueEntries, cursor, batches.length, baseBatchSize);
       batches.push(uniqueEntries.slice(cursor, cursor + step));
       cursor += step;
     }
@@ -1266,10 +1214,16 @@ export function mountContextFlowWebpageEngine(): void {
         const nextBatch = batches[currentIdx + 1];
         const lookahead = nextBatch ? nextBatch.slice(0, 2).map((b) => b.plainText) : [];
         const preceding = getDocumentOrderPreceding(currentIdx);
+        const batchId = `b${epoch}_${++streamBatchSeq}`;
+        const itemsById = new Map<string, UniqueBatchEntry>();
+        for (const item of batch) itemsById.set(item.id, item);
+        activeStreamBatches.set(batchId, { epoch, skipMemoryWrite, itemsById });
 
         try {
           const res = await sendRuntimeMessage({
             type: 'WEBPAGE_TRANSLATE_BATCH',
+            batchId,
+            skipCacheWrite: queueOpts.skipCacheWrite,
             url: window.location.href,
             title: document.title,
             sourceLang: settings.translation.sourceLang,
@@ -1299,18 +1253,35 @@ export function mountContextFlowWebpageEngine(): void {
           for (const item of batch) {
             const translated = res.data.translations[item.id];
             if (translated) {
-              memoryBlockTranslations.set(item.memKey, translated);
+              if (!skipMemoryWrite) {
+                memoryBlockTranslations.set(item.memKey, translated);
+              }
               for (const blk of item.blocks) {
-                injectBlockTranslation(blk, translated);
-                state.translatedBlocks += 1;
+                const alreadyExact =
+                  blk.element.hasAttribute('data-cf-translated') &&
+                  blk.element.dataset.cfLastTrans === translated;
+                if (!alreadyExact) {
+                  const wasTranslated = blk.element.hasAttribute('data-cf-translated');
+                  injectBlockTranslation(blk, translated);
+                  blk.element.dataset.cfLastTrans = translated;
+                  if (!wasTranslated) state.translatedBlocks += 1;
+                }
               }
               for (const ph of item.placeholders) {
+                const wasTranslated = ph.element.hasAttribute('data-cf-placeholder-translated');
                 injectPlaceholderTranslation(ph, translated);
-                state.translatedBlocks += 1;
+                if (!wasTranslated) state.translatedBlocks += 1;
               }
               doneEntries.push({
                 source: item.plainText,
                 translation: translated,
+              });
+              completedRecords.push({
+                id: item.id,
+                maskedText: item.maskedText,
+                plainText: item.plainText,
+                translation: translated,
+                blocks: item.blocks,
               });
             }
           }
@@ -1318,6 +1289,7 @@ export function mountContextFlowWebpageEngine(): void {
         } catch (err) {
           batchErrors.push(err instanceof Error ? err.message : String(err));
         } finally {
+          activeStreamBatches.delete(batchId);
           for (const item of batch) {
             for (const blk of item.blocks) {
               inFlightElements.delete(blk.element);
@@ -1344,6 +1316,7 @@ export function mountContextFlowWebpageEngine(): void {
       renderStatusPill();
       reportStateToBackground();
     }
+    return completedRecords;
   }
 
   function startDynamicDomMutationWatcher(epoch: number, digest: SemanticDigest | undefined): void {
@@ -1648,8 +1621,11 @@ export function mountContextFlowWebpageEngine(): void {
         allBlocks.every((b) => b.layoutKind !== 'prose' || b.plainText.length < 80);
 
       let digest: SemanticDigest | undefined;
+      let blocksForMainQueue = orderedBlocks;
+      let reconcileBlocks: TranslatableBlock[] = [];
+
       if (settings.refine.enabled && !isCompactAppWorkspace) {
-        const preflightRes = await sendRuntimeMessage({
+        const preflightPromise = sendRuntimeMessage({
           type: 'WEBPAGE_PREFLIGHT',
           url: skeleton.url,
           title: skeleton.title,
@@ -1665,9 +1641,40 @@ export function mountContextFlowWebpageEngine(): void {
           targetLang: settings.translation.targetLang,
         });
 
+        const CACHE_WINDOW_SENTINEL = Symbol('cache-window');
+        const fastRace = await Promise.race([
+          preflightPromise,
+          new Promise<typeof CACHE_WINDOW_SENTINEL>((resolve) =>
+            setTimeout(() => resolve(CACHE_WINDOW_SENTINEL), 40),
+          ),
+        ]);
+
+        if (epoch !== runEpoch || controller.signal.aborted) return;
+
+        let sprintPromise: Promise<QueueTranslatedRecord[]> | null = null;
+        let sprintBlocks: TranslatableBlock[] = [];
+        if (fastRace === CACHE_WINDOW_SENTINEL && orderedBlocks.length > 0) {
+          sprintBlocks = orderedBlocks.slice(0, 3);
+          state.phase = 'translating';
+          renderStatusPill();
+          reportStateToBackground();
+          sprintPromise = translateBlockQueue(
+            sprintBlocks,
+            epoch,
+            undefined,
+            controller.signal,
+            [],
+            { skipCacheWrite: true, skipMemoryWrite: true },
+          ).catch(() => []);
+        }
+
+        const preflightRes =
+          fastRace === CACHE_WINDOW_SENTINEL ? await preflightPromise : fastRace;
+
         if (epoch !== runEpoch || controller.signal.aborted) return;
 
         if (!preflightRes.ok) {
+          controller.abort();
           state.active = false;
           state.phase = 'error';
           state.errorCode = preflightRes.error.code;
@@ -1684,6 +1691,45 @@ export function mountContextFlowWebpageEngine(): void {
         state.resolvedExpertId = digest.expertId;
         state.resolvedExpertBadge = digest.domainBadge;
         state.termCount = digest.glossary?.length ?? 0;
+
+        if (sprintPromise) {
+          const sprintRecords = await sprintPromise;
+          if (epoch !== runEpoch || controller.signal.aborted) return;
+          const conflictIds = findSprintReconcileIds({
+            sprintItems: sprintRecords.map((r) => ({ id: r.id, plainText: r.plainText })),
+            heuristicExpertId: fastRoute.expertId,
+            digest,
+            customGlossary: settings.translation.customGlossary,
+          });
+          const sprintSuccessIds = new Set(sprintRecords.map((r) => r.id));
+          const backfillEntries: Array<{ maskedText: string; translation: string }> = [];
+          for (const rec of sprintRecords) {
+            if (conflictIds.has(rec.id)) {
+              reconcileBlocks.push(...rec.blocks);
+            } else {
+              const targetLang = settings.translation.targetLang;
+              memoryBlockTranslations.set(
+                `${targetLang}|${digest.expertId || 'auto'}|${rec.maskedText}`,
+                rec.translation,
+              );
+              backfillEntries.push({
+                maskedText: rec.maskedText,
+                translation: rec.translation,
+              });
+            }
+          }
+          if (backfillEntries.length > 0 && settings.cache.enabled) {
+            void sendRuntimeMessage({
+              type: 'BACKFILL_SEGMENT_CACHE',
+              url: window.location.href,
+              sourceLang: settings.translation.sourceLang,
+              targetLang: settings.translation.targetLang,
+              digest,
+              entries: backfillEntries,
+            });
+          }
+          blocksForMainQueue = orderedBlocks.filter((b) => !sprintSuccessIds.has(b.id));
+        }
       } else {
         state.digest = undefined;
         state.termCount = settings.translation.customGlossary.length;
@@ -1693,7 +1739,18 @@ export function mountContextFlowWebpageEngine(): void {
       renderStatusPill();
       reportStateToBackground();
 
-      await translateBlockQueue(orderedBlocks, epoch, digest, controller.signal, allPlaceholders);
+      if (reconcileBlocks.length > 0) {
+        await translateBlockQueue(reconcileBlocks, epoch, digest, controller.signal, [], {
+          allowOverwriteTranslated: true,
+        });
+      }
+      await translateBlockQueue(
+        blocksForMainQueue,
+        epoch,
+        digest,
+        controller.signal,
+        allPlaceholders,
+      );
 
       if (epoch !== runEpoch || controller.signal.aborted) return;
 
@@ -2954,6 +3011,48 @@ export function mountContextFlowWebpageEngine(): void {
         return false;
       }
 
+      if (rawMsg.type === 'WEBPAGE_BATCH_STREAM_DELTA') {
+        const ctx = activeStreamBatches.get(rawMsg.batchId);
+        if (ctx && ctx.epoch === runEpoch && state.active) {
+          let applied = false;
+          for (const [id, translated] of Object.entries(rawMsg.translations)) {
+            const item = ctx.itemsById.get(id);
+            if (!item || !translated) continue;
+            if (!ctx.skipMemoryWrite) {
+              memoryBlockTranslations.set(item.memKey, translated);
+            }
+            for (const blk of item.blocks) {
+              if (
+                blk.element.hasAttribute('data-cf-translated') &&
+                blk.element.dataset.cfLastTrans === translated
+              ) {
+                continue;
+              }
+              const wasTranslated = blk.element.hasAttribute('data-cf-translated');
+              injectBlockTranslation(blk, translated);
+              blk.element.dataset.cfLastTrans = translated;
+              if (!wasTranslated) state.translatedBlocks += 1;
+              applied = true;
+            }
+            for (const ph of item.placeholders) {
+              const wasTranslated = ph.element.hasAttribute('data-cf-placeholder-translated');
+              injectPlaceholderTranslation(ph, translated);
+              if (!wasTranslated) state.translatedBlocks += 1;
+              applied = true;
+            }
+          }
+          if (applied) {
+            renderStatusPill();
+          }
+        }
+        return false;
+      }
+
+      if (rawMsg.type === 'PREWARM_TAB_PREFLIGHT') {
+        triggerSpeculativePagePreflight();
+        return false;
+      }
+
       if (rawMsg.type === 'WORDBOOK_UPDATED') {
         latestWordbookTotal = rawMsg.stats.totalCount;
         if (dictOpenWbBtnEl) {
@@ -3098,151 +3197,18 @@ export function mountContextFlowWebpageEngine(): void {
   ): void {
     dismissDictionaryCard();
     dismissSelectionUi();
-    const host = ensureUiHost();
-
-    const isLongPassage = selectedText.length > 220 || selectedText.includes('\n');
-    const popWidth = isLongPassage ? 440 : 336;
-    const vw = window.innerWidth || 1280;
-    const vh = window.innerHeight || 800;
-
-    const pop = document.createElement('div');
-    pop.className = 'cf-web-selection-popover notranslate';
-    pop.setAttribute('data-cf-host', '1');
-    pop.setAttribute('data-testid', 'cf-web-selection-popover');
-    if (isLongPassage) {
-      pop.setAttribute('data-long', '1');
-    }
-
-    const estHeight = isLongPassage ? 340 : 180;
-    const left = Math.max(12, Math.min(vw - Math.min(popWidth, vw - 24) - 12, Math.round(anchorX)));
-    let top = Math.round(anchorY + 10);
-    if (top + estHeight > vh - 12 && anchorY - estHeight - 10 >= 12) {
-      top = Math.round(anchorY - estHeight - 10);
-    } else {
-      top = Math.max(12, Math.min(vh - Math.min(estHeight, vh - 24) - 12, top));
-    }
-    pop.style.left = `${left}px`;
-    pop.style.top = `${top}px`;
-
-    const header = document.createElement('div');
-    header.className = 'cf-web-selection-header';
-    const titleSpan = document.createElement('span');
-    titleSpan.textContent = `✦ AI 语境精翻 · ${state.resolvedExpertBadge || '通用'}`;
-
-    const headerActions = document.createElement('div');
-    headerActions.className = 'cf-web-selection-actions';
-
-    let latestTranslationText = '';
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'cf-web-selection-copy';
-    copyBtn.setAttribute('data-testid', 'cf-web-selection-copy');
-    copyBtn.textContent = '复制';
-    copyBtn.style.display = 'none';
-    copyBtn.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      if (!latestTranslationText) return;
-      void navigator.clipboard?.writeText?.(latestTranslationText).then(
-        () => {
-          copyBtn.textContent = '已复制';
-          setTimeout(() => {
-            if (copyBtn.isConnected) copyBtn.textContent = '复制';
-          }, 1400);
-        },
-        () => {
-          // ignore clipboard permission restrictions
-        },
-      );
-    });
-
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'cf-web-pill-close';
-    closeBtn.textContent = '×';
-    closeBtn.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      dismissSelectionUi();
-    });
-
-    headerActions.appendChild(copyBtn);
-    headerActions.appendChild(closeBtn);
-    header.appendChild(titleSpan);
-    header.appendChild(headerActions);
-
-    let popDragging = false;
-    let popStartX = 0;
-    let popStartY = 0;
-    let popStartLeft = 0;
-    let popStartTop = 0;
-    header.addEventListener('pointerdown', (ev) => {
-      if (ev.button !== 0 || (ev.target as Element | null)?.closest?.('button')) return;
-      popDragging = true;
-      popStartX = ev.clientX;
-      popStartY = ev.clientY;
-      const r = pop.getBoundingClientRect();
-      popStartLeft = r.left;
-      popStartTop = r.top;
-      pop.setAttribute('data-dragging', '1');
-      try {
-        header.setPointerCapture(ev.pointerId);
-      } catch {
-        // ignore
-      }
-    });
-    header.addEventListener('pointermove', (ev) => {
-      if (!popDragging) return;
-      const r = pop.getBoundingClientRect();
-      const curVw = window.innerWidth || 1280;
-      const curVh = window.innerHeight || 800;
-      pop.style.left = `${Math.max(8, Math.min(curVw - r.width - 8, Math.round(popStartLeft + ev.clientX - popStartX)))}px`;
-      pop.style.top = `${Math.max(8, Math.min(curVh - Math.min(r.height, 80) - 8, Math.round(popStartTop + ev.clientY - popStartY)))}px`;
-    });
-    header.addEventListener('pointerup', (ev) => {
-      if (!popDragging) return;
-      popDragging = false;
-      pop.removeAttribute('data-dragging');
-      try {
-        header.releasePointerCapture(ev.pointerId);
-      } catch {
-        // ignore
-      }
-    });
-
-    const body = document.createElement('div');
-    body.className = 'cf-web-selection-result';
-    body.setAttribute('data-testid', 'cf-web-selection-result');
-    body.textContent = '正在结合全文语境精翻...';
-
-    pop.appendChild(header);
-    pop.appendChild(body);
-    host.appendChild(pop);
-    selectionPopoverEl = pop;
-
-    void sendRuntimeMessage({
-      type: 'TRANSLATE_SELECTION',
-      text: selectedText,
+    selectionPopoverEl = mountSelectionTranslatePopover({
+      host: ensureUiHost(),
+      selectedText,
       contextText,
-      url: window.location.href,
-      title: document.title,
+      anchorX,
+      anchorY,
+      expertBadge: state.resolvedExpertBadge || '通用',
       sourceLang: settings.translation.sourceLang,
       targetLang: settings.translation.targetLang,
       digest: state.digest,
-    }).then((res) => {
-      if (selectionPopoverEl !== pop || !pop.isConnected) return;
-      if (!res.ok) {
-        body.textContent = res.error.message;
-        return;
-      }
-      latestTranslationText = res.data.translation;
-      copyBtn.style.display = 'inline-flex';
-      titleSpan.textContent = `✦ AI 语境精翻 · ${res.data.resolvedExpertBadge || '通用'}`;
-      body.textContent = res.data.translation;
-      if (res.data.note) {
-        const noteEl = document.createElement('div');
-        noteEl.className = 'cf-web-selection-note';
-        noteEl.textContent = res.data.note;
-        pop.appendChild(noteEl);
-      }
+      onDismiss: dismissSelectionUi,
+      isCurrentPopover: (pop) => selectionPopoverEl === pop,
     });
   }
 

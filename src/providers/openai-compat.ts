@@ -23,7 +23,11 @@ import {
   DEFAULT_LLM_HEALTHCHECK_TIMEOUT_MS,
   executeWithLlmHardTimeout,
 } from './request-guard';
-import { consumeFirstValidSseOrJsonHealthResponse } from './sse-probe';
+import {
+  consumeFirstValidSseOrJsonHealthResponse,
+  extractPayloadErrorDetail,
+  readSseDataEvents,
+} from './sse-probe';
 
 export interface OpenAiCompatDeps {
   fetchImpl?: typeof fetch;
@@ -32,9 +36,11 @@ export interface OpenAiCompatDeps {
 }
 
 interface OpenAiChatResponse {
+  error?: unknown;
   model?: string;
   choices?: Array<{
     message?: { content?: string | null };
+    delta?: { content?: string | null };
     finish_reason?: string | null;
   }>;
   usage?: {
@@ -229,6 +235,19 @@ export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
   public async chat(
     options: LlmChatOptions & { timeoutMs?: number; probeFirstChunkOnly?: boolean },
   ): Promise<LlmChatResult> {
+    return this.executeChat(options, false);
+  }
+
+  public async chatStream(
+    options: LlmChatOptions & { timeoutMs?: number },
+  ): Promise<LlmChatResult> {
+    return this.executeChat(options, true);
+  }
+
+  private async executeChat(
+    options: LlmChatOptions & { timeoutMs?: number; probeFirstChunkOnly?: boolean },
+    streamResponse: boolean,
+  ): Promise<LlmChatResult> {
     const model = this.profile.model.trim();
     assertLlmProfileReady(this.profile, model);
 
@@ -285,7 +304,7 @@ export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
     if (isQwenFast && !learned?.omitEnableThinking) {
       body.enable_thinking = false;
     }
-    if (options.probeFirstChunkOnly && !learned?.omitStream) {
+    if ((options.probeFirstChunkOnly || streamResponse) && !learned?.omitStream) {
       body.stream = true;
     }
 
@@ -475,6 +494,74 @@ export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
           };
         }
 
+        const contentType = (response.headers?.get('content-type') || '').toLowerCase();
+        if (streamResponse && contentType.includes('text/event-stream') && response.body) {
+          let rawAccum = '';
+          let resolvedModel = model;
+          let inputTokens = 0;
+          let outputTokens = 0;
+          let cachedTokens = 0;
+
+          await readSseDataEvents(response, (payload) => {
+            let frame: OpenAiChatResponse;
+            try {
+              frame = JSON.parse(payload) as OpenAiChatResponse;
+            } catch {
+              return;
+            }
+            if (frame.error) {
+              throw new ProviderError({
+                code: 'LLM_BAD_RESPONSE',
+                message: `${this.profile.name} 流式响应返回错误。`,
+                detail: extractPayloadErrorDetail(frame.error),
+                retryable: true,
+              });
+            }
+            if (frame.model) resolvedModel = frame.model;
+            if (frame.usage) {
+              if (typeof frame.usage.prompt_tokens === 'number') {
+                inputTokens = frame.usage.prompt_tokens;
+              }
+              if (typeof frame.usage.completion_tokens === 'number') {
+                outputTokens = frame.usage.completion_tokens;
+              }
+              const hit =
+                frame.usage.prompt_tokens_details?.cached_tokens ??
+                frame.usage.prompt_cache_hit_tokens;
+              if (typeof hit === 'number') cachedTokens = hit;
+            }
+            const choice = frame.choices?.[0];
+            const delta =
+              typeof choice?.delta?.content === 'string'
+                ? choice.delta.content
+                : typeof choice?.message?.content === 'string'
+                  ? choice.message.content
+                  : '';
+            if (delta) {
+              rawAccum += delta;
+              options.onTextDelta?.(delta, stripReasoningBlocks(rawAccum));
+            }
+          });
+
+          const content = stripReasoningBlocks(rawAccum);
+          if (inputTokens === 0) {
+            const promptChars = options.messages.reduce((s, m) => s + m.content.length, 0);
+            inputTokens = Math.max(1, Math.ceil(promptChars / 4));
+          }
+          if (outputTokens === 0 && content.length > 0) {
+            outputTokens = Math.max(1, Math.ceil(content.length / 3));
+          }
+
+          return {
+            content,
+            inputTokens,
+            outputTokens,
+            cachedTokens,
+            model: resolvedModel,
+            latencyMs: Math.max(1, Date.now() - startedAt),
+          };
+        }
+
         let data: OpenAiChatResponse;
         try {
           data = (await response.json()) as OpenAiChatResponse;
@@ -490,6 +577,9 @@ export class OpenAiCompatLlmProvider implements LlmProviderAdapter {
         const choice = data.choices?.[0];
         const rawText = typeof choice?.message?.content === 'string' ? choice.message.content : '';
         const content = stripReasoningBlocks(rawText);
+        if (streamResponse && content) {
+          options.onTextDelta?.(content, content);
+        }
         const cachedTokens =
           data.usage?.prompt_tokens_details?.cached_tokens ??
           data.usage?.prompt_cache_hit_tokens ??

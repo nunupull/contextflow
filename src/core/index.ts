@@ -7,6 +7,8 @@ export * from './block-scanner';
 export * from './ui-label-classifier';
 export * from './skeleton';
 export * from './preflight';
+export * from './json-stream-slots';
+export * from './sprint-planner';
 export * from './translator';
 export * from './dictionary';
 export * from './word-hover-prewarm';

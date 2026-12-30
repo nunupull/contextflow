@@ -160,7 +160,7 @@ function buildPreflightPromptMessages(
     '{',
     `  "expertId": "best matching expert ID from [${expertCatalog}]",`,
     '  "confidence": 0.0 to 1.0,',
-    `  "globalSummary": "2-3 concise sentences (<= 110 words, written in ${targetLabel}) summarizing core thesis, domain context, and author stance",`,
+    `  "globalSummary": "1-2 concise sentences (<= 55 words, written in ${targetLabel}) summarizing core thesis, domain context, and author stance",`,
     `  "styleRegister": "1 short phrase in ${targetLabel} specifying tone & register",`,
     '  "detectedSourceLang": "BCP-47 source language code such as en, ja, fr, de, es",',
     '  "glossary": [',
@@ -168,7 +168,7 @@ function buildPreflightPromptMessages(
     '  ]',
     '}',
     '',
-    'Rules for glossary (MAX 18 entries):',
+    'Rules for glossary (MAX 10 entries):',
     '1. ONLY include polysemous domain concepts, proper nouns, person/institution names, recurring philosophical/technical terms, or code/API identifiers.',
     '2. Set "keepOriginal": true (and target === source) for code APIs, function/hook names, CLI flags, ticker symbols, and untranslatable framework names.',
     '3. NEVER include trivial everyday words.',
@@ -191,12 +191,12 @@ function buildPreflightPromptMessages(
     userLines.push('Contains Math Formulas: true');
   }
   if (input.headings && input.headings.length > 0) {
-    userLines.push(`Outline Headings:\n- ${input.headings.slice(0, 12).join('\n- ')}`);
+    userLines.push(`Outline Headings:\n- ${input.headings.slice(0, 8).join('\n- ')}`);
   }
   if (input.candidateTerms && input.candidateTerms.length > 0) {
-    userLines.push(`Candidate Terms Found in Page: ${input.candidateTerms.slice(0, 22).join(', ')}`);
+    userLines.push(`Candidate Terms Found in Page: ${input.candidateTerms.slice(0, 14).join(', ')}`);
   }
-  userLines.push(`Content Sample:\n${(input.sampleText || '').slice(0, 1800)}`);
+  userLines.push(`Content Sample:\n${(input.sampleText || '').slice(0, 1200)}`);
 
   return [
     { role: 'system', content: systemPrompt },
@@ -242,7 +242,7 @@ export async function runWebpagePreflight(
     llmRes = await adapter.chat({
       messages,
       temperature: 0.1,
-      maxTokens: 650,
+      maxTokens: 1200,
       jsonMode: true,
       signal,
     });

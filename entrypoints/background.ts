@@ -90,6 +90,7 @@ import {
 const CONTEXT_MENU_ID = 'contextflow-toggle-translate';
 
 const tabStates = new Map<number, WebpageTranslateState>();
+const preflightInFlight = new Map<string, Promise<MessageResponse<unknown>>>();
 
 export async function handleToggleTabTranslate(params: {
   tabId?: number;
@@ -161,12 +162,35 @@ async function handleGetTabTranslateState(params: {
   tabId?: number;
   url?: string;
   title?: string;
+  fromExtensionUi?: boolean;
 }): Promise<MessageResponse<WebpageTranslateState>> {
   const settings = await getSettings();
   const tab = await resolveTargetTab(params.tabId);
   const tabId = tab?.id ?? params.tabId;
   const url = tab?.url ?? params.url ?? '';
   const title = tab?.title ?? params.title ?? '';
+
+  const maybeTriggerPrewarmPreflight = (state: WebpageTranslateState): void => {
+    if (
+      !params.fromExtensionUi ||
+      state.active ||
+      typeof tabId !== 'number' ||
+      !isInjectableWebUrl(url) ||
+      !settings.refine.enabled ||
+      !isLlmProfileConfigured(getActiveLlmProfile(settings)) ||
+      typeof chrome === 'undefined' ||
+      !chrome.tabs?.sendMessage
+    ) {
+      return;
+    }
+    void chrome.tabs
+      .sendMessage(
+        tabId,
+        { type: 'PREWARM_TAB_PREFLIGHT' } satisfies BackgroundToClientMessage,
+        { frameId: 0 },
+      )
+      .catch(() => {});
+  };
 
   if (typeof tabId === 'number' && isInjectableWebUrl(url) && typeof chrome !== 'undefined' && chrome.tabs?.sendMessage) {
     try {
@@ -185,6 +209,7 @@ async function handleGetTabTranslateState(params: {
           updatedAt: Date.now(),
         };
         tabStates.set(tabId, synced);
+        maybeTriggerPrewarmPreflight(synced);
         return okResponse(synced);
       }
     } catch {
@@ -239,7 +264,7 @@ export async function handleClientMessage(
 
       case 'UPDATE_SETTINGS': {
         const updated = await updateSettings(msg.patch);
-        await broadcastSettingsToAllTabs(updated);
+        void broadcastSettingsToAllTabs(updated);
         return okResponse(updated);
       }
 
@@ -266,6 +291,7 @@ export async function handleClientMessage(
           tabId: msg.tabId ?? sender?.tab?.id,
           url: msg.url ?? sender?.tab?.url,
           title: msg.title ?? sender?.tab?.title,
+          fromExtensionUi: typeof sender?.tab?.id !== 'number',
         });
       }
 
@@ -373,33 +399,45 @@ export async function handleClientMessage(
           }
         }
 
-        const adapter = createLlmProvider(profile);
-        try {
-          const { digest, usage } = await runWebpagePreflight(adapter, preflightInput);
-          if (usage) {
+        const inFlight = preflightInFlight.get(digestCacheKey);
+        if (inFlight) {
+          return inFlight;
+        }
+
+        const flight = (async (): Promise<MessageResponse<unknown>> => {
+          const adapter = createLlmProvider(profile);
+          try {
+            const { digest, usage } = await runWebpagePreflight(adapter, preflightInput);
+            if (usage) {
+              await recordLlmUsage({
+                providerId: profile.id,
+                inputTokens: usage.inputTokens,
+                outputTokens: usage.outputTokens,
+                cachedTokens: usage.cachedTokens,
+                latencyMs: usage.latencyMs,
+              });
+            }
+            if (settings.cache.enabled && digest.generatedBy === 'llm') {
+              await setCachedDigest(digestCacheKey, digest);
+            }
+            return okResponse(digest);
+          } catch (err) {
             await recordLlmUsage({
               providerId: profile.id,
-              inputTokens: usage.inputTokens,
-              outputTokens: usage.outputTokens,
-              cachedTokens: usage.cachedTokens,
-              latencyMs: usage.latencyMs,
+              inputTokens: 0,
+              outputTokens: 0,
+              cachedTokens: 0,
+              latencyMs: 0,
+              isError: true,
             });
+            return toErrorResponse(err);
+          } finally {
+            preflightInFlight.delete(digestCacheKey);
           }
-          if (settings.cache.enabled && digest.generatedBy === 'llm') {
-            await setCachedDigest(digestCacheKey, digest);
-          }
-          return okResponse(digest);
-        } catch (err) {
-          await recordLlmUsage({
-            providerId: profile.id,
-            inputTokens: 0,
-            outputTokens: 0,
-            cachedTokens: 0,
-            latencyMs: 0,
-            isError: true,
-          });
-          return toErrorResponse(err);
-        }
+        })();
+
+        preflightInFlight.set(digestCacheKey, flight);
+        return flight;
       }
 
       case 'WEBPAGE_TRANSLATE_BATCH': {
@@ -486,6 +524,30 @@ export async function handleClientMessage(
         }
 
         const adapter = createLlmProvider(profile);
+        const streamTabId = typeof sender?.tab?.id === 'number' ? sender.tab.id : undefined;
+        const streamFrameId = typeof sender?.frameId === 'number' ? sender.frameId : undefined;
+        const streamBatchId = typeof msg.batchId === 'string' ? msg.batchId : '';
+        const onPartialTranslations =
+          streamTabId !== undefined &&
+          streamBatchId &&
+          typeof chrome !== 'undefined' &&
+          chrome.tabs?.sendMessage
+            ? (partial: Record<string, string>) => {
+                const payload: BackgroundToClientMessage = {
+                  type: 'WEBPAGE_BATCH_STREAM_DELTA',
+                  batchId: streamBatchId,
+                  translations: partial,
+                };
+                const sendPromise =
+                  streamFrameId !== undefined
+                    ? chrome.tabs.sendMessage(streamTabId, payload, { frameId: streamFrameId })
+                    : chrome.tabs.sendMessage(streamTabId, payload);
+                if (sendPromise && typeof (sendPromise as Promise<unknown>).catch === 'function') {
+                  void (sendPromise as Promise<unknown>).catch(() => {});
+                }
+              }
+            : undefined;
+
         try {
           const batchOut = await translateParagraphBatch({
             adapter,
@@ -502,6 +564,7 @@ export async function handleClientMessage(
             precedingContext: msg.precedingContext,
             lookaheadContext: msg.lookaheadContext,
             temperature: settings.llm.temperature,
+            onPartialTranslations,
           });
 
           const toStore: Array<{
@@ -524,7 +587,7 @@ export async function handleClientMessage(
             }
           }
 
-          if (settings.cache.enabled && toStore.length > 0) {
+          if (settings.cache.enabled && !msg.skipCacheWrite && toStore.length > 0) {
             await setCachedParagraphsBatch(toStore, settings.cache.maxEntries);
           }
 
@@ -557,6 +620,49 @@ export async function handleClientMessage(
           });
           return toErrorResponse(err);
         }
+      }
+
+      case 'BACKFILL_SEGMENT_CACHE': {
+        const settings = await getSettings();
+        if (!settings.cache.enabled || !msg.entries || msg.entries.length === 0) {
+          return okResponse({ stored: 0 });
+        }
+        const profile = getActiveLlmProfile(settings);
+        const sourceLang = msg.sourceLang || settings.translation.sourceLang;
+        const targetLang = normalizeLanguageCode(
+          msg.targetLang || settings.translation.targetLang,
+        );
+        const activeDigest = settings.refine.enabled ? msg.digest : undefined;
+        const effectiveExpertId =
+          activeDigest?.expertId &&
+          (settings.refine.expertId === 'auto' || !settings.refine.expertId)
+            ? activeDigest.expertId
+            : settings.refine.expertId === 'auto'
+              ? 'general'
+              : settings.refine.expertId;
+        const toStore = msg.entries
+          .filter((e) => e.maskedText?.trim() && e.translation?.trim())
+          .map((e) => ({
+            key: buildSegmentCacheKey({
+              maskedText: e.maskedText,
+              sourceLang,
+              targetLang,
+              aiRefine: settings.refine.enabled,
+              expertId: effectiveExpertId,
+              providerId: profile.id,
+              model: profile.model,
+              customExperts: settings.refine.customExperts,
+              customGlossary: settings.translation.customGlossary,
+              digest: activeDigest,
+            }),
+            translation: e.translation,
+            expertId: effectiveExpertId,
+            targetLang,
+          }));
+        if (toStore.length > 0) {
+          await setCachedParagraphsBatch(toStore, settings.cache.maxEntries);
+        }
+        return okResponse({ stored: toStore.length });
       }
 
       case 'TRANSLATE_SELECTION': {

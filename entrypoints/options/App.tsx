@@ -36,6 +36,8 @@ import {
   WEBPAGE_THEME_PRESETS,
   createDefaultSettings,
   createEmptyTelemetry,
+  getRecommendedFastModel,
+  isHeavyReasoningModel,
   isLlmProfileConfigured,
   normalizeHostname,
 } from '@/shared/constants';
@@ -1019,10 +1021,20 @@ export const App: React.FC = () => {
                         </span>
                         {selectedProfile.availableModels.map((modelName) => {
                           const active = selectedProfile.model === modelName;
+                          const isFastRec =
+                            getRecommendedFastModel(selectedProfile.id) === modelName;
+                          const isHeavy = isHeavyReasoningModel(modelName);
                           return (
                             <button
                               key={modelName}
                               type="button"
+                              title={
+                                isFastRec
+                                  ? '推荐快速翻译模型（首字延迟最低）'
+                                  : isHeavy
+                                    ? '深度推理模型（思考耗时较长，整页翻译偏慢）'
+                                    : '常规翻译模型'
+                              }
                               onClick={() =>
                                 void updateSelectedProfileField(
                                   { model: modelName },
@@ -1041,6 +1053,35 @@ export const App: React.FC = () => {
                         })}
                       </div>
                     )}
+
+                  {isHeavyReasoningModel(selectedProfile.model) && (
+                    <div
+                      data-testid="cf-heavy-model-tip"
+                      className="mt-[8px] flex flex-wrap items-center justify-between gap-[8px] rounded-[8px] border border-[var(--cf-border-strong)] bg-[var(--cf-well)] px-[10px] py-[7px] text-[12px] text-[var(--cf-ink-2)]"
+                    >
+                      <span>
+                        当前选择的是深度推理模型，整页翻译首字与批量耗时明显高于快速模型。
+                      </span>
+                      {getRecommendedFastModel(selectedProfile.id) && (
+                        <button
+                          type="button"
+                          data-testid="cf-switch-fast-model-btn"
+                          onClick={() => {
+                            const fastModel = getRecommendedFastModel(selectedProfile.id);
+                            if (fastModel) {
+                              void updateSelectedProfileField(
+                                { model: fastModel },
+                                `已切换为快速翻译模型 ${fastModel}`,
+                              );
+                            }
+                          }}
+                          className="shrink-0 cursor-pointer rounded-[6px] border border-[var(--cf-accent-border)] bg-[var(--cf-accent-bg)] px-[8px] py-[3px] text-[12px] font-semibold text-[var(--cf-accent-ink)] hover:opacity-90"
+                        >
+                          {`切换 ${getRecommendedFastModel(selectedProfile.id)}`}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Gemini 思考延迟优化开关 */}

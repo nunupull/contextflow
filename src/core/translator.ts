@@ -14,6 +14,7 @@ import type {
   SemanticDigest,
 } from '../shared/types';
 import { resolveAiExpert } from './experts';
+import { extractCompletedJsonSlots } from './json-stream-slots';
 import { extractJsonObject, stripReasoningBlocks } from './text';
 
 export interface BatchParagraphItem {
@@ -37,6 +38,8 @@ export interface TranslateBatchParams {
   lookaheadContext?: readonly string[];
   temperature?: number;
   signal?: AbortSignal;
+  /** 流式逐槽位译文到达回调（按原始 block id 增量发射） */
+  onPartialTranslations?: (partial: Record<string, string>) => void;
 }
 
 export interface TranslateBatchOutput {
@@ -111,7 +114,7 @@ export function buildStaticRefineSystemPrompt(params: {
     `你正在执行 ContextFlow 出版级网页双语精翻任务（源语言：${sourceLabel} -> 目标语言：${targetLabel} [${targetNorm}]）。`,
     '',
     '## 铁律契约（100% 严格遵守）',
-    '1. 【1:1 JSON 槽位对齐】：用户输入 `<translate_json>` 中的每个数字键（如 `"1"`, `"2"`, ...）必须原样出现在你输出的 JSON 对象中，绝不可合并段落、遗漏键或新增键！只输出合法 JSON 对象，严禁输出任何解释或 Markdown 代码块围栏。',
+    '1. 【1:1 JSON 槽位对齐】：用户输入 `<translate_json>` 中的每个数字键（如 `"1"`, `"2"`, ...）必须按顺序原样出现在你输出的紧凑单行 JSON 对象中（无需多余缩进换行），绝不可合并段落、遗漏键或新增键！只输出合法 JSON 对象，严禁输出任何解释或 Markdown 代码块围栏。',
     '2. 【无损保留行内标签占位符】：',
     '   - 成对标签 `<x1>...</x1>`, `<x2>...</x2>` 代表原网页中的超链接/强调标签：必须翻译其内部文字，并把对应的 `<xN>译文</xN>` 放在目标语言语法最恰当的位置，严禁丢弃或拼错编号！',
     '   - 自闭合原子标签 `<v1/>`, `<v2/>` 代表数学公式、行内代码标识符或图标：必须在译文对应语义位置 **100% 原样保留 `<vN/>`**，严禁删改或展开！',
@@ -203,7 +206,7 @@ export function buildBatchUserPrompt(params: {
     parts.push('<preceding_context readonly="true">', ...lines, '</preceding_context>', '');
   }
 
-  parts.push('<translate_json>', JSON.stringify(params.slotMap, null, 2), '</translate_json>');
+  parts.push('<translate_json>', JSON.stringify(params.slotMap), '</translate_json>');
 
   if (params.refineEnabled && params.lookaheadContext && params.lookaheadContext.length > 0) {
     const upcoming = params.lookaheadContext
@@ -323,13 +326,47 @@ export async function translateParagraphBatch(
   let totalCached = 0;
   let totalLatency = 0;
 
-  const firstRes = await params.adapter.chat({
-    messages,
-    temperature: params.temperature ?? 0.1,
-    maxTokens: 4096,
-    jsonMode: true,
-    signal: params.signal,
-  });
+  const emittedOrigIds = new Set<string>();
+  const flushCompletedSlotsFromSnapshot = (snapshot: string): void => {
+    if (!params.onPartialTranslations) return;
+    const completed = extractCompletedJsonSlots(snapshot);
+    const deltaMap: Record<string, string> = {};
+    let count = 0;
+    for (let i = 0; i < slotKeys.length; i++) {
+      const origId = originalIds[i];
+      if (emittedOrigIds.has(origId)) continue;
+      const slot = slotKeys[i];
+      const val = completed[slot] ?? completed[origId] ?? completed[`#${slot}`];
+      if (typeof val === 'string' && val.trim().length > 0) {
+        const trimmed = val.trim();
+        emittedOrigIds.add(origId);
+        deltaMap[origId] = trimmed;
+        count += 1;
+      }
+    }
+    if (count > 0) {
+      params.onPartialTranslations(deltaMap);
+    }
+  };
+
+  const firstRes = params.adapter.chatStream
+    ? await params.adapter.chatStream({
+        messages,
+        temperature: params.temperature ?? 0.1,
+        maxTokens: 4096,
+        jsonMode: true,
+        signal: params.signal,
+        onTextDelta: (_delta, snapshot) => {
+          flushCompletedSlotsFromSnapshot(snapshot);
+        },
+      })
+    : await params.adapter.chat({
+        messages,
+        temperature: params.temperature ?? 0.1,
+        maxTokens: 4096,
+        jsonMode: true,
+        signal: params.signal,
+      });
 
   totalInput += firstRes.inputTokens;
   totalOutput += firstRes.outputTokens;

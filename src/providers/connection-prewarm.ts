@@ -65,7 +65,11 @@ function buildPrewarmRequest(
     const base = /\/v1(?:beta|alpha)?$/i.test(fallback) ? fallback : `${fallback}/v1beta`;
     const headers: Record<string, string> = { ...(profile.extraHeaders ?? {}) };
     if (apiKey) headers['x-goog-api-key'] = apiKey;
-    return { url: `${base}/models?pageSize=1`, headers };
+    const modelId = profile.model?.trim();
+    const url = modelId
+      ? `${base}/models/${encodeURIComponent(modelId)}`
+      : `${base}/models?pageSize=1`;
+    return { url, headers };
   }
 
   if (profile.kind === 'anthropic') {
@@ -92,7 +96,9 @@ function buildPrewarmRequest(
     : pathPart;
   const headers: Record<string, string> = { ...(profile.extraHeaders ?? {}) };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  return { url: `${modelsBase}/models${queryPart}`, headers };
+  const modelId = profile.model?.trim();
+  const modelPath = modelId ? `/models/${encodeURIComponent(modelId)}` : '/models';
+  return { url: `${modelsBase}${modelPath}${queryPart}`, headers };
 }
 
 function recordWarmedAt(key: string, ts: number): void {

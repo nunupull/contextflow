@@ -3981,6 +3981,134 @@ async function runBrowserE2E() {
         }
       },
     );
+
+    // --------------------------------------------------------
+    // Check 26: Live SSE Slot Streaming + Parallel Viewport Sprint (< 420ms First Paragraph Before 480ms Pre-Flight) + Heavy-Model Speed Hint
+    // --------------------------------------------------------
+    await runCheck(
+      'Check 26: Parallel First-Screen Sprint & Live SSE Slot Streaming (< 420ms First Paragraph Before 480ms Pre-Flight) + Backfill Cache + Heavy-Model Tip',
+      async () => {
+        const streamPage = await context.newPage();
+        const optPage = await context.newPage();
+        const streamErrors = attachErrorCollector(streamPage);
+        try {
+          // Ensure active profile points back to standard mock /v1 endpoint & clean cache
+          const curSettings = await sendBgMessage(helperExtPage, { type: 'GET_SETTINGS' });
+          assert(curSettings?.ok, 'GET_SETTINGS failed in Check 26');
+          const restoredProfiles = curSettings.data.llm.profiles.map((p) =>
+            p.id === 'deepseek'
+              ? { ...p, baseUrl: mock.llmBaseUrl, apiKey: 'sk-valid-contextflow-e2e', model: 'deepseek-flash' }
+              : p,
+          );
+          await sendBgMessage(helperExtPage, {
+            type: 'UPDATE_SETTINGS',
+            patch: { llm: { activeProfileId: 'deepseek', profiles: restoredProfiles } },
+          });
+          await sendBgMessage(helperExtPage, { type: 'CLEAR_CACHE' });
+          mock.resetStats();
+
+          await streamPage.setViewportSize({ width: 1280, height: 860 });
+          const url = `${mock.origin}/slow-stream-article`;
+          await streamPage.goto(url, { waitUntil: 'domcontentloaded' });
+          await streamPage.waitForSelector('#stream-h1', { timeout: 10000 });
+          await streamPage.waitForTimeout(250);
+
+          const tStart = Date.now();
+          await streamPage.keyboard.press('Alt+KeyA');
+
+          // First paragraph (#stream-h1) MUST render live BEFORE the 480ms delayed Pre-Flight finishes!
+          await waitForCondition(
+            async () =>
+              streamPage.evaluate(() =>
+                Boolean(document.querySelector('#stream-h1 > font.cf-web-trans[data-cf-injected="1"]')),
+              ),
+            { timeoutMs: 4000, intervalMs: 15, label: 'first streamed paragraph render' },
+          );
+          const firstParaMs = Date.now() - tStart;
+          assert(
+            firstParaMs < 420,
+            `Expected first paragraph to stream live in < 420ms (before 480ms Pre-Flight finishes), took ${firstParaMs}ms`,
+          );
+
+          await waitForCondition(
+            async () =>
+              (await streamPage
+                .locator('[data-testid="cf-web-status-pill"]')
+                .getAttribute('data-phase')
+                .catch(() => '')) === 'ready',
+            { timeoutMs: 12000, label: 'slow-stream-article phase=ready' },
+          );
+
+          const streamAudit = await streamPage.evaluate(() => {
+            const blocks = ['#stream-h1', '#stream-p1', '#stream-p2', '#stream-p3', '#stream-p4', '#stream-p5'];
+            const perBlockCounts = blocks.map(
+              (sel) => document.querySelectorAll(`${sel} > font.cf-web-trans[data-cf-injected="1"]`).length,
+            );
+            return {
+              perBlockCounts,
+              allExactlyOnce: perBlockCounts.every((c) => c === 1),
+              rawLeaks: /<\/?(?:x|v)\d+\s*\/?>/i.test(document.body.innerText),
+            };
+          });
+          assert(
+            streamAudit.allExactlyOnce && !streamAudit.rawLeaks,
+            `Streamed article DOM audit failed: ${JSON.stringify(streamAudit)}`,
+          );
+          assert(
+            mock.stats.requestsLog.some((r) => r.kind === 'batch' && r.stream === true),
+            'Expected batch requests to use stream: true SSE transport!',
+          );
+
+          // Wait briefly for fire-and-forget BACKFILL_SEGMENT_CACHE to commit, then reload -> 0 LLM calls!
+          await streamPage.waitForTimeout(220);
+          await streamPage.reload({ waitUntil: 'domcontentloaded' });
+          await streamPage.waitForSelector('#stream-h1', { timeout: 10000 });
+          await streamPage.waitForTimeout(220);
+          const llmBeforeReload = mock.stats.totalLlmRequests;
+          await streamPage.keyboard.press('Alt+KeyA');
+          await waitForCondition(
+            async () =>
+              (await streamPage
+                .locator('[data-testid="cf-web-status-pill"]')
+                .getAttribute('data-phase')
+                .catch(() => '')) === 'ready',
+            { timeoutMs: 8000, intervalMs: 30, label: 'slow-stream reload cache hit ready' },
+          );
+          assert(
+            mock.stats.totalLlmRequests === llmBeforeReload,
+            `Expected 0 LLM calls after sprint backfill + reload, got +${mock.stats.totalLlmRequests - llmBeforeReload}`,
+          );
+
+          // Verify non-intrusive heavy-reasoning model speed tip + 1-click fast model switch in Options UI
+          await optPage.setViewportSize({ width: 1280, height: 860 });
+          await optPage.goto(`chrome-extension://${extensionId}/options.html`, {
+            waitUntil: 'domcontentloaded',
+          });
+          await optPage.locator('[data-testid="cf-provider-item-openai"]').click();
+          await optPage.getByRole('button', { name: 'gpt-6.3-astra', exact: true }).click();
+          const heavyTip = optPage.locator('[data-testid="cf-heavy-model-tip"]');
+          await heavyTip.waitFor({ state: 'visible', timeout: 5000 });
+          await optPage.locator('[data-testid="cf-switch-fast-model-btn"]').click();
+          await optPage.waitForTimeout(150);
+          const switchedModel = await optPage
+            .locator('[data-testid="cf-options-model-input"]')
+            .inputValue();
+          assert(
+            switchedModel === 'gpt-6-luna' && (await heavyTip.count()) === 0,
+            `Expected 1-click switch to gpt-6-luna & tip hidden, got model="${switchedModel}"`,
+          );
+          assert(
+            streamErrors.pageErrors.length === 0,
+            `Unexpected pageErrors in Check 26: ${streamErrors.pageErrors.join(' | ')}`,
+          );
+
+          return `firstParaMs=${firstParaMs}ms (<420ms before 480ms Pre-Flight), 6/6 blocks once, reload=0 LLM calls, heavy-model tip -> gpt-6-luna OK`;
+        } finally {
+          await optPage.close().catch(() => {});
+          await streamPage.close().catch(() => {});
+        }
+      },
+    );
   } finally {
     if (context) {
       await context.close().catch(() => {});

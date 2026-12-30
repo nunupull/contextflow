@@ -501,7 +501,7 @@ export async function enrichWordWithLlmContext(
     ],
     jsonMode: true,
     temperature: 0.1,
-    maxTokens: 520,
+    maxTokens: params.hasAuthoritativeBase ? 768 : 900,
     signal: params.signal,
   });
 

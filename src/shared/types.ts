@@ -54,6 +54,8 @@ export interface LlmChatOptions {
   maxTokens?: number;
   jsonMode?: boolean;
   signal?: AbortSignal;
+  /** 流式增量文本回调（仅 chatStream 使用） */
+  onTextDelta?: (delta: string, snapshot: string) => void;
 }
 
 export interface LlmChatResult {
@@ -69,6 +71,7 @@ export interface LlmProviderAdapter {
   readonly id: string;
   readonly profile: LlmProfile;
   chat(options: LlmChatOptions): Promise<LlmChatResult>;
+  chatStream?(options: LlmChatOptions): Promise<LlmChatResult>;
   healthCheck(signal?: AbortSignal): Promise<HealthCheckResult>;
 }
 

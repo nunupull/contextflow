@@ -8,7 +8,7 @@ import { ProviderError } from './errors';
 
 export type HealthProbeKind = 'openai' | 'gemini' | 'anthropic';
 
-function extractPayloadErrorDetail(errVal: unknown): string {
+export function extractPayloadErrorDetail(errVal: unknown): string {
   if (typeof errVal === 'string') return errVal;
   if (errVal && typeof errVal === 'object') {
     const rec = errVal as Record<string, unknown>;
@@ -162,5 +162,63 @@ export async function consumeFirstValidSseOrJsonHealthResponse(
         retryable: true,
       });
     }
+  }
+}
+
+/**
+ * 通用 UTF-8 分块安全 SSE `data:` 行流式消费器，兼容跨 TCP 包拆分的字符与换行边界。
+ */
+export async function readSseDataEvents(
+  response: Response,
+  onData: (payload: string) => void,
+): Promise<void> {
+  if (!response.body || typeof response.body.getReader !== 'function') {
+    return;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+
+  const dispatchLine = (rawLine: string): boolean => {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) {
+      return false;
+    }
+    const payload = trimmed.slice(5).trim();
+    if (!payload) return false;
+    if (payload === '[DONE]') return true;
+    onData(payload);
+    return false;
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (value) {
+        buffer += decoder.decode(value, { stream: !done });
+      } else if (done) {
+        buffer += decoder.decode();
+      }
+
+      const lines = buffer.split(/\r?\n/);
+      buffer = done ? '' : (lines.pop() ?? '');
+
+      for (const line of lines) {
+        if (dispatchLine(line)) {
+          await reader.cancel().catch(() => {});
+          return;
+        }
+      }
+
+      if (done) {
+        if (buffer.trim()) {
+          dispatchLine(buffer);
+        }
+        break;
+      }
+    }
+  } catch (err) {
+    await reader.cancel().catch(() => {});
+    throw err;
   }
 }

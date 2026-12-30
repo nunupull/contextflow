@@ -169,6 +169,49 @@ export function getActiveLlmProfile(settings: WebRefineSettings): LlmProfile {
   return found ?? settings.llm.profiles[0] ?? PRESET_LLM_PROFILES[0];
 }
 
+export function isHeavyReasoningModel(model?: string): boolean {
+  const m = (model || '').trim().toLowerCase();
+  if (!m) return false;
+  if (
+    /^(?:[\w.-]+\/)?(?:o[1-9](?:\b|-)|gpt-6\.[1-9]|gpt-5(?:-pro|-thinking)?$|gpt-5\.\d+-pro|codex-)/i.test(
+      m,
+    )
+  ) {
+    return true;
+  }
+  if (/gemini-(?:4-(?:carbon|neon)|(?:2\.5|3(?:\.\d+)?)-pro)/i.test(m)) {
+    return true;
+  }
+  if (/^(?:[\w.-]+\/)?(?:deepseek-(?:r1|reasoner|v4-pro)|claude-opus-)/i.test(m)) {
+    return true;
+  }
+  if (/thinking/i.test(m) && !/non-?thinking/i.test(m)) {
+    return true;
+  }
+  return false;
+}
+
+export function getRecommendedFastModel(profileId: string): string | undefined {
+  switch (profileId) {
+    case 'openai':
+      return 'gpt-6-luna';
+    case 'gemini':
+      return 'gemini-helium';
+    case 'deepseek':
+      return 'deepseek-flash';
+    case 'anthropic-claude':
+      return 'claude-haiku-5-5';
+    case 'siliconflow':
+      return 'deepseek-ai/DeepSeek-V4.1-Flash';
+    case 'groq-llm':
+      return 'openai/gpt-oss-120b';
+    case 'ollama':
+      return 'qwen3.5:9b';
+    default:
+      return PRESET_LLM_PROFILES.find((p) => p.id === profileId)?.model || undefined;
+  }
+}
+
 // ============================================================
 // 2. 全球 34 目标语种 & 35 源语种矩阵（含 RTL 原生支持）
 // ============================================================
@@ -477,7 +520,7 @@ export const DEFAULT_SETTINGS: WebRefineSettings = {
   translation: {
     sourceLang: 'auto',
     targetLang: 'zh-CN',
-    concurrency: 3,
+    concurrency: 4,
     batchSize: 8,
     autoTranslateDomains: [],
     excludedDomains: [],
